@@ -1,0 +1,125 @@
+"""Compile requirement records into an additive Graphify node-link graph."""
+
+import re
+
+LEVELS = ("BRS", "StRS", "SyRS", "SRS")
+ID = re.compile(r"(?:BRS|StRS|SyRS|SRS)-[0-9]+")
+
+
+def strings(row, key):
+    values = row.get(key, [])
+    if not isinstance(values, list) or any(
+        not isinstance(x, str) or not x.strip() for x in values
+    ):
+        raise ValueError(f"{row['id']}: expected a string array for {key}")
+    if len(set(values)) != len(values):
+        raise ValueError(f"{row['id']}: duplicate {key}")
+    return values
+
+
+def validate(rows):
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("expected a non-empty requirements array")
+    levels = {}
+    for i, r in enumerate(rows, 1):
+        if (
+            not isinstance(r, dict)
+            or not isinstance(r.get("id"), str)
+            or not ID.fullmatch(r["id"])
+        ):
+            raise ValueError(f"row {i}: expected a requirement ID such as BRS-001")
+        name = r["id"]
+        if name in levels:
+            raise ValueError(f"duplicate requirement: {name}")
+        levels[name] = LEVELS.index(name.split("-")[0])
+        for key in ("text", "check", "source"):
+            if not isinstance(r.get(key), str) or not r[key].strip():
+                raise ValueError(f"{name}: missing {key}")
+        if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
+            raise ValueError(f"{name}: only BRS has an empty parents list")
+        strings(r, "targets")
+    parents = set()
+    for r in rows:
+        for p in r["parents"]:
+            if levels.get(p) != levels[r["id"]] - 1:
+                raise ValueError(f"{r['id']}: missing or wrong-level parent {p}")
+            parents.add(p)
+    return [
+        f"{k}: no refinement" for k, v in levels.items() if v < 3 and k not in parents
+    ]
+
+
+def combine(rows, base=None, source="requirements.json"):
+    warnings = validate(rows)
+    attached = base is not None
+    if base is None:
+        base = {"nodes": [], "links": [], "directed": True, "multigraph": False}
+    if not isinstance(base, dict) or any(
+        not isinstance(base.get(k), list) for k in ("nodes", "links")
+    ):
+        raise ValueError("expected Graphify nodes and links arrays")
+    nodes = list(base["nodes"])
+    links = list(base["links"])
+    by_req = {r["id"]: r for r in rows}
+    anchors = {k: set() for k in by_req}
+    known = set()
+    for n in nodes:
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"]:
+            raise ValueError("expected non-empty Graphify node IDs")
+        k = n["id"]
+        if k in known or k in by_req:
+            raise ValueError(f"duplicate graph ID: {k}")
+        known.add(k)
+        if n.get("node_kind") == "heading":
+            first = str(n.get("label", "")).split(maxsplit=1)
+            if first and first[0] in by_req:
+                anchors[first[0]].add(k)
+            elif first and ID.fullmatch(first[0]):
+                warnings.append(f"unknown requirement in heading: {first[0]}")
+    for link in links:
+        if (
+            not isinstance(link, dict)
+            or link.get("source") not in known
+            or link.get("target") not in known
+        ):
+            raise ValueError("dangling edge in Graphify input")
+    for i, r in enumerate(rows):
+        key = r["id"]
+        location = f"/{i}"
+        nodes.append(
+            {
+                "id": key,
+                "label": key + " " + r["text"],
+                "file_type": "document",
+                "node_kind": "requirement",
+                "source_file": source,
+                "source_location": location,
+                "requirement": r,
+            }
+        )
+
+        def connect(a, b, relation, location=location):
+            links.append(
+                {
+                    "source": a,
+                    "target": b,
+                    "relation": relation,
+                    "weight": 1.0,
+                    "confidence": "EXTRACTED",
+                    "source_file": source,
+                    "source_location": location,
+                }
+            )
+
+        for p in r["parents"]:
+            connect(p, key, "refined_by")
+        if attached:
+            for t in r.get("targets", []):
+                if t not in known:
+                    raise ValueError(f"{key}: unknown Graphify target {t}")
+                anchors[key].add(t)
+            for t in sorted(anchors[key]):
+                connect(key, t, "traces_to")
+            if key.startswith("SRS-") and not anchors[key]:
+                warnings.append(f"{key}: no Graphify link")
+    return {**base, "nodes": nodes, "links": links}, warnings
