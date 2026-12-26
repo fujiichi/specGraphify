@@ -22,6 +22,10 @@ specgraphify diff requirements.json candidate.json --json
 
 The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Booleans and numbers are different values (`true` is not `1`). For your own custom keys, a missing key differs from `null`: it prints as `(absent)`, and `--json` omits that side (`before` or `after`). For the optional fields listed below, missing and `null` are the same. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Piped or redirected `--json` output is ASCII with `\uXXXX` escapes. Other output is UTF-8. If PowerShell garbles it in a pipeline, run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first. Input errors return 2, including numbers that are not finite (`NaN`, `Infinity`, `1e999`).
 
+## Keep a record of checks
+
+A connected path, or a test suite that passes, does not show that the current requirement was checked. Old tests can still pass after a condition changes. Put the requirement ID in test names or descriptions, and add a test when a condition changes. For manual and field checks, note the date, the version (commit or tag), the requirement ID, the values tried and the result. Keep the requirements JSON and these notes in Git, so the wording at the time of each check can be recovered. specGraphify does not read these notes or decide whether a requirement is confirmed.
+
 ## Records and traceability
 
 The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
