@@ -2,7 +2,7 @@
 
 [English quick start](README.en.md)
 
-> v0.2 開発版。v0.1 の5項目で始められます。新しく `diff` と `skill` を使えます。
+> v0.2.0。v0.1 の5項目で始められます。新しく `diff` と `skill` を使えます。
 
 **業務要求から設計書と関数へ。関数から、その実装が必要になった理由へ。**
 
@@ -89,7 +89,7 @@ mkdir -p .claude/skills/specgraphify
 (set -C; specgraphify skill > .claude/skills/specgraphify/SKILL.md)
 ```
 
-CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。
+CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。v0.2.0 の試用は Claude Code で行いました。Codex での動作は未確認です。
 
 ## 入力の約束
 

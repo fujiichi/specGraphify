@@ -4,9 +4,9 @@
 
 Trace requirements from business goals to Markdown design headings and functions in an existing Graphify graph. The CLI runs locally on Python 3.10+ with no runtime dependencies. You can author and compare requirements without installing Graphify.
 
-## Quick start for the v0.2 development branch
+## Quick start
 
-Run `python -m pip install .` in this checkout. In your own project, give your agent a UTF-8 brief and ask it to run `specgraphify prompt brief.md` and follow the printed instructions. The bundled instructions are in Japanese. The CLI itself does not call an AI service. For repeat use, `specgraphify skill` prints a shared SKILL.md for Codex and Claude Code.
+Run `python -m pip install .` in this checkout. In your own project, give your agent a UTF-8 brief and ask it to run `specgraphify prompt brief.md` and follow the printed instructions. The bundled instructions are in Japanese. The CLI itself does not call an AI service. For repeat use, `specgraphify skill` prints a shared SKILL.md for Codex and Claude Code. v0.2.0 was tried with Claude Code only, not yet with Codex.
 
 ```sh
 specgraphify check requirements.json
