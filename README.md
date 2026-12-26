@@ -10,12 +10,12 @@ specGraphify は [Graphify](https://github.com/Graphify-Labs/graphify) の既存
 
 ## 使い始める
 
-Python 3.10 以上の仮想環境で実行します。specGraphify 自体は実行時に標準ライブラリだけを使います。Graphify が未導入なら同じ環境にインストールします。
+specGraphify 自体は Python 3.10 以上で動き、実行時に標準ライブラリだけを使います。設計やコードとつなぐ場合は Graphify も同じ環境に入れます。Graphify 0.9.133 には **Python 3.11.5 以上 3.15 未満**が必要なので、その版で仮想環境を作ってください。要求の作成と比較だけなら Graphify は不要です。
 
 ```sh
 # このリポジトリのルートで
 python -m pip install .
-python -m pip install graphifyy==0.9.133
+python -m pip install graphifyy==0.9.133  # 設計やコードとつなぐ場合
 ```
 
 ### 1. 要求を作る
@@ -50,7 +50,7 @@ specgraphify diff requirements.json candidate.json --json
 | `changed`（~） | 同じ ID の項目値に差がある。意図や意味の変化は人と AI が判断 |
 | `source_only`（~ source） | 出所だけに差がある |
 
-`--json` は追加・削除候補に該当版の要求全体、変更・出所差分に `id` と `fields`（各キーの `before` と `after`）を返します。比較対象は下表のキーと、独自に追加したキーです。下表の任意の文字列項目は、キーの省略と `null` をどちらも未記入とみなし、`null` で返します。独自キーは省略と `null` を区別し、キーがない版の `before` または `after` を省きます。通常の表示では `(absent)` と出ます。要求の並び、親 ID と targets の並び、targets の省略と空配列の差は無視します。真偽値と数値（`true` と `1` など）は別の値として扱います。ID は完全一致で、`SRS-1` と `SRS-001` は別の要求です。`diff` はファイルを書き換えません。
+`--json` は追加・削除候補に該当版の要求全体、変更・出所差分に `id` と `fields`（各キーの `before` と `after`）を返します。比較対象は下表のキーと、独自に追加したキーです。下表の任意の文字列項目は、キーの省略と `null` をどちらも未記入とみなし、`null` で返します。独自キーは省略と `null` を区別し、キーがない版の `before` または `after` を省きます。通常の表示では `(absent)` と出ます。要求の並び、親 ID と targets の並び、targets の省略と空配列の差は無視します。真偽値と数値（`true` と `1` など）は別の値として扱います。ID は完全一致で、`SRS-1` と `SRS-001` は別の要求です。`diff` はファイルを書き換えません。`--json` をパイプやファイルに出すと、日本語は `\uXXXX` 形式になります（JSON としての内容は同じ）。
 
 第2引数の既定は `requirements.json` です。過去の JSON を保存していれば `specgraphify diff previous.json` で現行版と比較できます。どちらかが存在しない場合や空配列の場合は比較できません。
 
@@ -119,6 +119,7 @@ CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/
 - 入力 JSON に `NaN`、`Infinity`、浮動小数点の範囲を超える数値（`1e999` など）があると、どのコマンドも入力エラーとして 2 を返します。文字列の `"NaN"` は使えます。
 - `check` と `build` の終了コード 0 は構造上の警告なし、1 は未詳細化・未接続・未知の見出し ID、2 は入力や入出力のエラーです。1 の場合もグラフは出力されます。2 の場合、前回の出力を今回の結果として使わないでください。
 - 自動接続は Graphify の `node_kind=heading` の先頭トークンを完全一致で処理します。設計からコードへの参照が解決されるかは Graphify の抽出結果に依存します。既存のノードとリンク、推定の確度は保持します。グラフ更新後は元の Graphify 出力を指定して再結合してください。
+- パイプやファイルへの出力は UTF-8 です。PowerShell で `--json` 以外の出力を変数や別のコマンドに渡して文字化けする場合は、先に `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行してください。
 - 困ったときは `specgraphify --help` を参照してください。単体テストはリポジトリ直下で `python -m unittest discover -s tests` を実行します。
 
 [Apache License 2.0](LICENSE)

@@ -296,6 +296,28 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("依頼文", result.stdout.decode("utf-8"))
 
+    def test_piped_json_survives_a_legacy_code_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / "old.json", Path(tmp) / "new.json"
+            rows = base()
+            old.write_text(json.dumps(rows), encoding="utf-8")
+            rows[-1]["text"] = "変更 \u2014 \U0001f600"
+            new.write_text(json.dumps(rows), encoding="utf-8")
+            args = ["diff", str(old), str(new), "--json"]
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    f"import specgraphify; specgraphify.main({args!r})",
+                ],
+                check=False,
+                capture_output=True,
+            )
+            report = json.loads(result.stdout.decode("cp932"))
+            self.assertEqual(
+                report["changed"][0]["fields"]["text"]["after"], rows[-1]["text"]
+            )
+
     def test_agent_instructions(self):
         code, skill, _ = self.invoke("skill")
         self.assertEqual(code, 0)

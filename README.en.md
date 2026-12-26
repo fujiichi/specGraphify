@@ -20,7 +20,7 @@ specgraphify diff requirements.json candidate.json
 specgraphify diff requirements.json candidate.json --json
 ```
 
-The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Booleans and numbers are different values (`true` is not `1`). For your own custom keys, a missing key differs from `null`: it prints as `(absent)`, and `--json` omits that side (`before` or `after`). For the optional fields listed below, missing and `null` are the same. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Input errors return 2, including numbers that are not finite (`NaN`, `Infinity`, `1e999`).
+The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Booleans and numbers are different values (`true` is not `1`). For your own custom keys, a missing key differs from `null`: it prints as `(absent)`, and `--json` omits that side (`before` or `after`). For the optional fields listed below, missing and `null` are the same. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Piped or redirected `--json` output is ASCII with `\uXXXX` escapes. Other output is UTF-8. If PowerShell garbles it in a pipeline, run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first. Input errors return 2, including numbers that are not finite (`NaN`, `Infinity`, `1e999`).
 
 ## Records and traceability
 
@@ -28,7 +28,7 @@ The five required keys from v0.1 still work. Each record has a unique `id` (leve
 
 Optional fields include `origin` (explicit, derived, assumed), `rationale`, `assumption`, `status` (open, confirmed) and `targets` (Graphify node IDs). Missing status implies no confirmation. Other values under these optional names, as v0.1 files may contain, are kept and reported as a `note:` on stderr without changing the exit code. Treat inferences and unresolved decisions separately.
 
-To connect code, install `graphifyy==0.9.133`. Start a design heading with the exact ID, e.g. `## SRS-001 Title`, and mention the implementation as an inline code reference of the form `relative/path.py::function_name`. Run these commands in the target project, substituting your ID and function.
+To connect code, install `graphifyy==0.9.133`, which needs Python 3.11.5 or later, below 3.15. Start a design heading with the exact ID, e.g. `## SRS-001 Title`, and mention the implementation as an inline code reference of the form `relative/path.py::function_name`. Run these commands in the target project, substituting your ID and function.
 
 ```sh
 graphify update . --no-cluster

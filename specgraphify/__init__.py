@@ -101,7 +101,13 @@ def main(argv=None):
             hints = [f"before: {n}" for n in notes(before)]
             hints += [f"after: {n}" for n in notes(after)]
             if a.json:
-                print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+                # PowerShell decodes pipes with a legacy code page; ASCII survives it.
+                ascii_only = not sys.stdout.isatty()
+                print(
+                    json.dumps(
+                        report, ensure_ascii=ascii_only, indent=2, allow_nan=False
+                    )
+                )
             else:
                 print("\n".join(format_diff(report)))
         elif a.command == "check":
