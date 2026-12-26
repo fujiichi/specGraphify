@@ -126,10 +126,58 @@ class DiffTests(unittest.TestCase):
     def test_custom_key_changes_are_reported(self):
         old, new = base(), base()
         old[-1].update(priority="low", tags=["a", "b"])
-        new[-1].update(priority="high", tags=["b", "a"], owner=None)
+        new[-1].update(priority="high", tags=["b", "a"])
         fields = compare(old, new)[0]["changed"][0]["fields"]
         self.assertEqual(fields["priority"], {"before": "low", "after": "high"})
         self.assertEqual(list(fields), ["priority", "tags"])
+
+    def test_absent_and_null_custom_keys_are_different(self):
+        old, new = base(), base()
+        new[-1]["owner"] = None
+        for before, after, fields, line in [
+            (old, new, {"after": None}, "~ SRS-1 owner: (absent) -> null"),
+            (new, old, {"before": None}, "~ SRS-1 owner: null -> (absent)"),
+        ]:
+            with self.subTest(line=line):
+                report, _ = compare(before, after)
+                self.assertEqual(report["changed"][0]["fields"], {"owner": fields})
+                self.assertIn(line, list(format_diff(report)))
+        self.assertFalse(any(compare(new, new)[0].values()))
+        # Documented optional fields keep treating null as "not filled in".
+        old[-1]["rationale"] = None
+        self.assertFalse(any(compare(old, base())[0].values()))
+
+    def test_booleans_and_numbers_are_different_values(self):
+        for left, right in [
+            (False, 0),
+            (True, 1),
+            (True, 1.0),
+            ({"active": True}, {"active": 1}),
+            ([0, [False]], [0, [0]]),
+        ]:
+            for before, after in [(left, right), (right, left)]:
+                old, new = base(), base()
+                old[-1]["flag"], new[-1]["flag"] = before, after
+                with self.subTest(before=before, after=after):
+                    report, _ = compare(old, new)
+                    fields = report["changed"][0]["fields"]
+                    # JSON text shows the type; assertEqual treats True and 1 alike.
+                    self.assertEqual(
+                        json.dumps(fields),
+                        json.dumps({"flag": {"before": before, "after": after}}),
+                    )
+                    new[-1]["source"] = "L9"
+                    report, _ = compare(old, new)
+                    self.assertFalse(report["source_only"])
+                    self.assertEqual(
+                        set(report["changed"][0]["fields"]), {"flag", "source"}
+                    )
+
+    def test_equal_custom_values_are_not_changes(self):
+        old, new = base(), base()
+        old[-1].update(weight=1, meta={"a": 1, "b": [True, None]})
+        new[-1].update(meta={"b": [True, None], "a": 1.0}, weight=1.0)
+        self.assertFalse(any(compare(old, new)[0].values()))
 
     def test_validate_both_inputs_before_indexing(self):
         bad = base() + base()[:1]
@@ -200,6 +248,35 @@ class CliTests(unittest.TestCase):
                 code, out, err = self.invoke("diff", str(old), str(new), "--json")
                 self.assertEqual((code, out), (2, ""))
                 self.assertTrue("old.json" in err or "before" in err)
+
+    def test_non_finite_numbers_are_input_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good, bad = Path(tmp) / "good.json", Path(tmp) / "bad.json"
+            graph, out = Path(tmp) / "graph.json", Path(tmp) / "out.json"
+            rows = base()
+            rows[-1]["score"] = "NaN"
+            good.write_text(json.dumps(rows), encoding="utf-8")
+            for number in ("NaN", "Infinity", "-Infinity", "1e999", "-1e999"):
+                text = json.dumps(rows).replace('"NaN"', f"[{number}]")
+                bad.write_text(text, encoding="utf-8")
+                graph.write_text(
+                    f'{{"nodes": [], "links": [], "score": {number}}}',
+                    encoding="utf-8",
+                )
+                for args in [
+                    ("diff", str(bad), str(good), "--json"),
+                    ("diff", str(good), str(bad)),
+                    ("check", str(bad)),
+                    ("build", str(bad), "-o", str(out)),
+                    ("build", str(good), "--graph", str(graph), "-o", str(out)),
+                ]:
+                    with self.subTest(number=number, args=args[0]):
+                        code, stdout, err = self.invoke(*args)
+                        self.assertEqual((code, stdout), (2, ""))
+                        self.assertIn(number, err)
+                        self.assertFalse(out.exists())
+            code, stdout, _ = self.invoke("diff", str(good), str(good), "--json")
+            self.assertEqual((code, json.loads(stdout)["changed"]), (0, []))
 
     def test_redirected_output_is_utf8(self):
         env = {k: v for k, v in os.environ.items() if k != "PYTHONIOENCODING"}

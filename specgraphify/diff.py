@@ -32,6 +32,19 @@ def _value(row, key):
     return row.get(key)
 
 
+def _same(left, right):
+    # Python treats True == 1 and False == 0; JSON does not.
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _same(left[k], right[k]) for k in left
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(map(_same, left, right))
+    return left == right
+
+
 def compare(before, after):
     """Return the ID-based diff and structural warnings for both snapshots."""
     old, old_warnings = _index(before, "before")
@@ -45,10 +58,19 @@ def compare(before, after):
     for key in sorted(old.keys() & new.keys()):
         fields = {}
         custom = (old[key].keys() | new[key].keys()) - {"id", *FIELDS}
-        for field in (*FIELDS, *sorted(custom)):
+        for field in FIELDS:
             left, right = _value(old[key], field), _value(new[key], field)
-            if left != right:
+            if not _same(left, right):
                 fields[field] = {"before": left, "after": right}
+        for field in sorted(custom):
+            # A side without the key is left out, so null stays an explicit value.
+            sides = {
+                side: row[field]
+                for side, row in (("before", old[key]), ("after", new[key]))
+                if field in row
+            }
+            if len(sides) == 1 or not _same(sides["before"], sides["after"]):
+                fields[field] = sides
         if fields:
             group = "source_only" if set(fields) == {"source"} else "changed"
             report[group].append({"id": key, "fields": fields})
@@ -63,6 +85,10 @@ def format_diff(report):
     for group in ("changed", "source_only"):
         for row in report[group]:
             for field, values in row["fields"].items():
-                before = json.dumps(values["before"], ensure_ascii=False)
-                after = json.dumps(values["after"], ensure_ascii=False)
+                before, after = (
+                    json.dumps(values[side], ensure_ascii=False)
+                    if side in values
+                    else "(absent)"
+                    for side in ("before", "after")
+                )
                 yield f"~ {row['id']} {field}: {before} -> {after}"

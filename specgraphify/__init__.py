@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import sys
 from importlib.resources import files
@@ -11,9 +12,21 @@ from .diff import compare, format_diff
 from .graph import combine, notes, validate
 
 
+def finite(text):
+    # Python accepts NaN and Infinity, but they are not valid JSON.
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"number is not finite: {text}")
+    return value
+
+
 def read(path):
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
+        return json.loads(
+            path.read_text(encoding="utf-8-sig"),
+            parse_constant=finite,
+            parse_float=finite,
+        )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
@@ -88,7 +101,7 @@ def main(argv=None):
             hints = [f"before: {n}" for n in notes(before)]
             hints += [f"after: {n}" for n in notes(after)]
             if a.json:
-                print(json.dumps(report, ensure_ascii=False, indent=2))
+                print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
             else:
                 print("\n".join(format_diff(report)))
         elif a.command == "check":
@@ -112,7 +125,8 @@ def main(argv=None):
                     raise ValueError("output must differ from both inputs")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(
-                json.dumps(merged, ensure_ascii=False, indent=2) + "\n",
+                json.dumps(merged, ensure_ascii=False, indent=2, allow_nan=False)
+                + "\n",
                 encoding="utf-8",
             )
             print(f"{dest}  nodes={len(merged['nodes'])} links={len(merged['links'])}")

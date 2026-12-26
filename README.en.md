@@ -20,7 +20,7 @@ specgraphify diff requirements.json candidate.json
 specgraphify diff requirements.json candidate.json --json
 ```
 
-The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Input errors return 2.
+The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Booleans and numbers are different values (`true` is not `1`). For your own custom keys, a missing key differs from `null`: it prints as `(absent)`, and `--json` omits that side (`before` or `after`). For the optional fields listed below, missing and `null` are the same. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Input errors return 2, including numbers that are not finite (`NaN`, `Infinity`, `1e999`).
 
 ## Records and traceability
 
