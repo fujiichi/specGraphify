@@ -1,0 +1,40 @@
+# specGraphify
+
+[日本語](README.md)
+
+Trace requirements from business goals to Markdown design headings and functions in an existing Graphify graph. The CLI runs locally on Python 3.10+ with no runtime dependencies. You can author and compare requirements without installing Graphify.
+
+## Quick start for the v0.2 development branch
+
+Run `python -m pip install .` in this checkout. In your own project, give your agent a UTF-8 brief and ask it to run `specgraphify prompt brief.md` and follow the printed instructions. The bundled instructions are in Japanese. The CLI itself does not call an AI service. For repeat use, `specgraphify skill` prints a shared SKILL.md for Codex and Claude Code.
+
+```sh
+specgraphify check requirements.json
+specgraphify build requirements.json
+```
+
+Keep the original JSON when revising a brief. Ask your agent to write a separate candidate, retaining existing IDs. Review field changes before adopting it.
+
+```sh
+specgraphify diff requirements.json candidate.json
+specgraphify diff requirements.json candidate.json --json
+```
+
+The comparison matches exact IDs and separates additions, removal candidates, field changes and source-only edits. Order of records, parents and targets is ignored. Both files must contain valid, non-empty arrays. A successful comparison returns 0 even with changes. Structural warnings return 1 with output. Input errors return 2.
+
+## Records and traceability
+
+The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
+
+Optional fields include `origin` (explicit, derived, assumed), `rationale`, `assumption`, `status` (open, confirmed) and `targets` (Graphify node IDs). Missing status implies no confirmation. Treat inferences and unresolved decisions separately.
+
+To connect code, install `graphifyy==0.9.133`. Start a design heading with the exact ID, e.g. `## SRS-001 Title`, and mention the implementation as an inline code reference of the form `relative/path.py::function_name`. Run these commands in the target project, substituting your ID and function.
+
+```sh
+graphify update . --no-cluster
+specgraphify build --graph graphify-out/graph.json
+graphify path BRS-001 "function_name()" --graph specgraphify-out/graph.json --undirected
+graphify path "function_name()" BRS-001 --graph specgraphify-out/graph.json --undirected
+```
+
+The merged graph goes to a separate file. A path establishes traceability. Use independent tests to check behavior.

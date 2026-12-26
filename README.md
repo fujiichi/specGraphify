@@ -1,5 +1,9 @@
 # specGraphify
 
+[English quick start](README.en.md)
+
+> v0.2 開発版。v0.1 の5項目で始められます。新しく `diff` と `skill` を使えます。
+
 **業務要求から設計書と関数へ。関数から、その実装が必要になった理由へ。**
 
 specGraphify は [Graphify](https://github.com/Graphify-Labs/graphify) の既存グラフに要求を追加する小さな CLI です。AI エージェントで依頼文を構造化し、Markdown の見出しに要求 ID を書くと、Graphify の検索から要求と実装をたどれます。元のグラフは変更しません。
@@ -9,7 +13,8 @@ specGraphify は [Graphify](https://github.com/Graphify-Labs/graphify) の既存
 Python 3.10 以上の仮想環境で実行します。specGraphify 自体は実行時に標準ライブラリだけを使います。Graphify が未導入なら同じ環境にインストールします。
 
 ```sh
-python -m pip install git+https://github.com/fujiichi/specGraphify.git
+# このリポジトリのルートで
+python -m pip install .
 python -m pip install graphifyy==0.9.133
 ```
 
@@ -28,7 +33,28 @@ specgraphify build
 
 ここまでで設計やコードがなくても要求グラフができます。既定の出力は `specgraphify-out/graph.json` です。
 
-### 2. 設計とつなぐ
+### 2. 変更案を確認する
+
+更新時は元の `requirements.json` を残し、エージェントに既存 ID を使って `candidate.json` を作成するように依頼します。比較に Git や Graphify は不要です。
+
+```sh
+specgraphify check candidate.json
+specgraphify diff requirements.json candidate.json
+specgraphify diff requirements.json candidate.json --json
+```
+
+| 出力 | 意味 |
+|---|---|
+| `added`（+） | 新版だけにある ID |
+| `removed_candidates`（-?） | 旧版だけにある ID。削除、改番、記載漏れなどを確認 |
+| `changed`（~） | 同じ ID の項目値に差がある。意図や意味の変化は人と AI が判断 |
+| `source_only`（~ source） | 出所だけに差がある |
+
+`--json` は追加・削除候補に該当版の要求全体、変更・出所差分に `id` と `fields`（各キーの `before` と `after`）を返します。任意の文字列項目の未記入は `null` です。比較対象は下表のキーです。要求の並び、親 ID と targets の並び、targets の省略と空配列の差は無視します。ID は完全一致で、`SRS-1` と `SRS-001` は別の要求です。`diff` はファイルを書き換えません。
+
+第2引数の既定は `requirements.json` です。過去の JSON を保存していれば `specgraphify diff previous.json` で現行版と比較できます。どちらかが存在しない場合や空配列の場合は比較できません。
+
+### 3. 設計とつなぐ
 
 設計書の見出しを `## SRS-001 見出し名` のように **要求 ID、空白、見出し名** の順で書きます。本文では対象をインラインコードで `相対パス::関数名` と記述します。ID は実際の要求に合わせてください。
 
@@ -39,7 +65,7 @@ graphify update . --no-cluster
 specgraphify build --graph graphify-out/graph.json
 ```
 
-### 3. 双方向にたどる
+### 4. 双方向にたどる
 
 下記の ID と関数名は利用先のものに置き換えてください。
 
@@ -49,6 +75,21 @@ graphify path "関数名()" "BRS-001" --graph specgraphify-out/graph.json --undi
 ```
 
 経路では `refined_by` が上位から下位の要求、`traces_to` が要求から設計見出しなどへの対応を表します。以降の `references` や `calls` は Graphify の抽出結果です。経路の存在は要求充足の証明にはなりません。
+
+## Codex・Claude Code で繰り返し使う
+
+`specgraphify skill` で [SKILL.md](specgraphify/SKILL.md) を表示できます。利用先のルートで、使用するエージェントの行だけ実行します（Bash）。既に同名ファイルがある場合は上書きせずに内容を比較してください。
+
+```bash
+# Codex
+mkdir -p .agents/skills/specgraphify
+(set -C; specgraphify skill > .agents/skills/specgraphify/SKILL.md)
+# Claude Code
+mkdir -p .claude/skills/specgraphify
+(set -C; specgraphify skill > .claude/skills/specgraphify/SKILL.md)
+```
+
+CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。
 
 ## 入力の約束
 
@@ -62,13 +103,20 @@ graphify path "関数名()" "BRS-001" --graph specgraphify-out/graph.json --undi
 | check | 観測可能な合否条件 |
 | source | 依頼文やヒアリング記録の出所 |
 | targets | 任意。設計書を編集できない場合などに Graphify のノード ID を配列で指定 |
+| origin | 任意。`explicit`（明示）、`derived`（導出）、`assumed`（仮定） |
+| rationale | 任意。判断の理由を表す空でない文字列 |
+| assumption | 任意。前提を表す空でない文字列 |
+| status | 任意。`open`（未決）または `confirmed`（人が確認済み） |
+
+出所と確認状態は独立しています。AI が導出した要求を人が確認した場合は `origin` を `derived` のままにし、`status` を `confirmed` にできます。確認の根拠は `source` に残します。未記入は確認済みを意味しません。CLI はこれらの値の形式を検査し、グラフの各要求ノードの `requirement` に保持します。承認や内容の正否は判定しません。
 
 [ISO/IEC/IEEE 29148:2018](https://www.iso.org/standard/72089.html) の業務、利害関係者、システム、ソフトウェアの四つの仕様の観点を使います。隣接する観点を順に結ぶ規則と JSON 形式は本ツールの設計です。規格への完全適合や要求の妥当性は判定しません。
 
 ## 動作と制約
 
 - `check` と `build` は任意の第1引数で要求ファイルを指定できます。既定は `requirements.json` です。`build -o パス` で出力を変更できます。同じ出力先は再生成されます。
-- 終了コード 0 は構造上の警告なし、1 は未詳細化・未接続・未知の見出し ID、2 は入力や入出力のエラーです。1 の場合もグラフは出力されます。2 の場合、前回の出力を今回の結果として使わないでください。
+- `diff` は比較成功で 0（変更の有無を問わず）、いずれかの版に未詳細化の警告があれば差分を出力して 1、入力エラーでは差分を出さずに 2 を返します。警告・エラーは標準エラー出力に送ります。
+- `check` と `build` の終了コード 0 は構造上の警告なし、1 は未詳細化・未接続・未知の見出し ID、2 は入力や入出力のエラーです。1 の場合もグラフは出力されます。2 の場合、前回の出力を今回の結果として使わないでください。
 - 自動接続は Graphify の `node_kind=heading` の先頭トークンを完全一致で処理します。設計からコードへの参照が解決されるかは Graphify の抽出結果に依存します。既存のノードとリンク、推定の確度は保持します。グラフ更新後は元の Graphify 出力を指定して再結合してください。
 - 困ったときは `specgraphify --help` を参照してください。単体テストはリポジトリ直下で `python -m unittest discover -s tests` を実行します。
 

@@ -6,11 +6,15 @@ import sys
 from importlib.resources import files
 from pathlib import Path
 
+from .diff import compare, format_diff
 from .graph import combine, validate
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
 
 
 def main(argv=None):
@@ -20,6 +24,19 @@ def main(argv=None):
         "prompt", help="print authoring instructions for your AI agent"
     )
     prompt.add_argument("brief", nargs="?", type=Path)
+    sub.add_parser("skill", help="print SKILL.md for Codex or Claude Code")
+    diff = sub.add_parser("diff", help="compare two requirement files by exact ID")
+    diff.add_argument("before", type=Path, help="previous requirements JSON")
+    diff.add_argument(
+        "after",
+        nargs="?",
+        type=Path,
+        default=Path("requirements.json"),
+        help="new requirements JSON (default: requirements.json)",
+    )
+    diff.add_argument(
+        "--json", action="store_true", help="print a machine-readable diff"
+    )
     for cmd, desc in [
         ("check", "validate requirements"),
         ("build", "write a Graphify-compatible graph"),
@@ -34,6 +51,12 @@ def main(argv=None):
     )
     a = p.parse_args(argv)
     try:
+        if a.command == "skill":
+            print(
+                files("specgraphify").joinpath("SKILL.md").read_text(encoding="utf-8"),
+                end="",
+            )
+            return 0
         if a.command == "prompt":
             text = (
                 files("specgraphify").joinpath("prompt.md").read_text(encoding="utf-8")
@@ -48,11 +71,18 @@ def main(argv=None):
                 )
             print(text, end="")
             return 0
-        rows = read(a.requirements)
-        if a.command == "check":
+        if a.command == "diff":
+            report, gaps = compare(read(a.before), read(a.after))
+            if a.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                print("\n".join(format_diff(report)))
+        elif a.command == "check":
+            rows = read(a.requirements)
             gaps = validate(rows)
             print(f"requirements={len(rows)}")
         else:
+            rows = read(a.requirements)
             graph = read(a.graph) if a.graph else None
             if a.graph and graph is None:
                 raise ValueError("empty Graphify input")

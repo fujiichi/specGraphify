@@ -4,6 +4,10 @@ import re
 
 LEVELS = ("BRS", "StRS", "SyRS", "SRS")
 ID = re.compile(r"(?:BRS|StRS|SyRS|SRS)-[0-9]+")
+CHOICES = {
+    "origin": ("explicit", "derived", "assumed"),
+    "status": ("open", "confirmed"),
+}
 
 
 def strings(row, key):
@@ -35,6 +39,12 @@ def validate(rows):
         for key in ("text", "check", "source"):
             if not isinstance(r.get(key), str) or not r[key].strip():
                 raise ValueError(f"{name}: missing {key}")
+        for key in ("rationale", "assumption"):
+            if key in r and (not isinstance(r[key], str) or not r[key].strip()):
+                raise ValueError(f"{name}: expected non-empty text for {key}")
+        for key, choices in CHOICES.items():
+            if key in r and r[key] not in choices:
+                raise ValueError(f"{name}: {key} must be one of {', '.join(choices)}")
         if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
             raise ValueError(f"{name}: only BRS has an empty parents list")
         strings(r, "targets")
