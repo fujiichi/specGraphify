@@ -2,12 +2,13 @@
 
 import argparse
 import json
+import os
 import sys
 from importlib.resources import files
 from pathlib import Path
 
 from .diff import compare, format_diff
-from .graph import combine, validate
+from .graph import combine, notes, validate
 
 
 def read(path):
@@ -17,7 +18,17 @@ def read(path):
         raise ValueError(f"{path}: {exc}") from exc
 
 
+def use_utf8_when_redirected():
+    # Windows pipes default to a legacy code page, which breaks SKILL.md and briefs.
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv=None):
+    use_utf8_when_redirected()
     p = argparse.ArgumentParser(prog="specgraphify", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
     prompt = sub.add_parser(
@@ -72,7 +83,10 @@ def main(argv=None):
             print(text, end="")
             return 0
         if a.command == "diff":
-            report, gaps = compare(read(a.before), read(a.after))
+            before, after = read(a.before), read(a.after)
+            report, gaps = compare(before, after)
+            hints = [f"before: {n}" for n in notes(before)]
+            hints += [f"after: {n}" for n in notes(after)]
             if a.json:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
             else:
@@ -80,6 +94,7 @@ def main(argv=None):
         elif a.command == "check":
             rows = read(a.requirements)
             gaps = validate(rows)
+            hints = notes(rows)
             print(f"requirements={len(rows)}")
         else:
             rows = read(a.requirements)
@@ -87,6 +102,7 @@ def main(argv=None):
             if a.graph and graph is None:
                 raise ValueError("empty Graphify input")
             merged, gaps = combine(rows, graph, a.requirements.name)
+            hints = notes(rows)
             dest = a.output
             for src in [a.requirements, a.graph]:
                 if src and (
@@ -100,6 +116,8 @@ def main(argv=None):
                 encoding="utf-8",
             )
             print(f"{dest}  nodes={len(merged['nodes'])} links={len(merged['links'])}")
+        for n in hints:
+            print(f"note: {n}", file=sys.stderr)
         for w in gaps:
             print(w, file=sys.stderr)
         return 1 if gaps else 0

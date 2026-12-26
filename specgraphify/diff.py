@@ -44,7 +44,8 @@ def compare(before, after):
     }
     for key in sorted(old.keys() & new.keys()):
         fields = {}
-        for field in FIELDS:
+        custom = (old[key].keys() | new[key].keys()) - {"id", *FIELDS}
+        for field in (*FIELDS, *sorted(custom)):
             left, right = _value(old[key], field), _value(new[key], field)
             if left != right:
                 fields[field] = {"before": left, "after": right}

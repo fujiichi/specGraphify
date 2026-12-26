@@ -50,7 +50,7 @@ specgraphify diff requirements.json candidate.json --json
 | `changed`（~） | 同じ ID の項目値に差がある。意図や意味の変化は人と AI が判断 |
 | `source_only`（~ source） | 出所だけに差がある |
 
-`--json` は追加・削除候補に該当版の要求全体、変更・出所差分に `id` と `fields`（各キーの `before` と `after`）を返します。任意の文字列項目の未記入は `null` です。比較対象は下表のキーです。要求の並び、親 ID と targets の並び、targets の省略と空配列の差は無視します。ID は完全一致で、`SRS-1` と `SRS-001` は別の要求です。`diff` はファイルを書き換えません。
+`--json` は追加・削除候補に該当版の要求全体、変更・出所差分に `id` と `fields`（各キーの `before` と `after`）を返します。任意の文字列項目の未記入は `null` です。比較対象は下表のキーと、独自に追加したキーです。要求の並び、親 ID と targets の並び、targets の省略と空配列の差は無視します。ID は完全一致で、`SRS-1` と `SRS-001` は別の要求です。`diff` はファイルを書き換えません。
 
 第2引数の既定は `requirements.json` です。過去の JSON を保存していれば `specgraphify diff previous.json` で現行版と比較できます。どちらかが存在しない場合や空配列の場合は比較できません。
 
@@ -108,7 +108,7 @@ CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/
 | assumption | 任意。前提を表す空でない文字列 |
 | status | 任意。`open`（未決）または `confirmed`（人が確認済み） |
 
-出所と確認状態は独立しています。AI が導出した要求を人が確認した場合は `origin` を `derived` のままにし、`status` を `confirmed` にできます。確認の根拠は `source` に残します。未記入は確認済みを意味しません。CLI はこれらの値の形式を検査し、グラフの各要求ノードの `requirement` に保持します。承認や内容の正否は判定しません。
+出所と確認状態は独立しています。AI が導出した要求を人が確認した場合は `origin` を `derived` のままにし、`status` を `confirmed` にできます。確認の根拠は `source` に残します。未記入は確認済みを意味しません。これらの任意項目が表の形式に合わない場合、CLI は `note:` を標準エラー出力に出します。v0.1 で同名のキーを独自に使っていたファイルもそのまま処理でき、終了コードは変わりません。値はグラフの各要求ノードの `requirement` にそのまま保持します。承認や内容の正否は判定しません。
 
 [ISO/IEC/IEEE 29148:2018](https://www.iso.org/standard/72089.html) の業務、利害関係者、システム、ソフトウェアの四つの仕様の観点を使います。隣接する観点を順に結ぶ規則と JSON 形式は本ツールの設計です。規格への完全適合や要求の妥当性は判定しません。
 

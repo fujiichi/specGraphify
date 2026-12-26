@@ -26,7 +26,7 @@ The comparison matches exact IDs and separates additions, removal candidates, fi
 
 The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
 
-Optional fields include `origin` (explicit, derived, assumed), `rationale`, `assumption`, `status` (open, confirmed) and `targets` (Graphify node IDs). Missing status implies no confirmation. Treat inferences and unresolved decisions separately.
+Optional fields include `origin` (explicit, derived, assumed), `rationale`, `assumption`, `status` (open, confirmed) and `targets` (Graphify node IDs). Missing status implies no confirmation. Other values under these optional names, as v0.1 files may contain, are kept and reported as a `note:` on stderr without changing the exit code. Treat inferences and unresolved decisions separately.
 
 To connect code, install `graphifyy==0.9.133`. Start a design heading with the exact ID, e.g. `## SRS-001 Title`, and mention the implementation as an inline code reference of the form `relative/path.py::function_name`. Run these commands in the target project, substituting your ID and function.
 

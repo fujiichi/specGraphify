@@ -39,12 +39,6 @@ def validate(rows):
         for key in ("text", "check", "source"):
             if not isinstance(r.get(key), str) or not r[key].strip():
                 raise ValueError(f"{name}: missing {key}")
-        for key in ("rationale", "assumption"):
-            if key in r and (not isinstance(r[key], str) or not r[key].strip()):
-                raise ValueError(f"{name}: expected non-empty text for {key}")
-        for key, choices in CHOICES.items():
-            if key in r and r[key] not in choices:
-                raise ValueError(f"{name}: {key} must be one of {', '.join(choices)}")
         if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
             raise ValueError(f"{name}: only BRS has an empty parents list")
         strings(r, "targets")
@@ -57,6 +51,19 @@ def validate(rows):
     return [
         f"{k}: no refinement" for k, v in levels.items() if v < 3 and k not in parents
     ]
+
+
+def notes(rows):
+    """Describe optional values v0.2 does not recognize; v0.1 allowed any value."""
+    found = []
+    for r in rows:
+        for key, choices in CHOICES.items():
+            if key in r and r[key] not in choices:
+                found.append(f"{r['id']}: {key} is not one of {', '.join(choices)}")
+        for key in ("rationale", "assumption"):
+            if key in r and (not isinstance(r[key], str) or not r[key].strip()):
+                found.append(f"{r['id']}: {key} is not non-empty text")
+    return found
 
 
 def combine(rows, base=None, source="requirements.json"):
