@@ -37,7 +37,7 @@ A connected path, or a test suite that passes, does not show that the current re
 ```json
 [{"id": "TC-001", "text": "Staff can refuse a fourth request",
   "requirements": ["BRS-001"],
-  "results": [{"date": "2026-01-10", "revision": "v1.0", "result": "pass"}]}]
+  "results": [{"date": "2026-01-10", "revision": "3f2a9c1", "result": "pass"}]}]
 ```
 
 Every SRS needs a design heading, code under `--code` and a passing test. Every BRS needs a passing test item. The command also reports broken `path.py::name` references in the design, requirements changed since a manual check (`recheck`), changes no test noticed and an outdated Graphify graph. To postpone a requirement, add `"deferred": {"reason": "...", "approval": "..."}` to it; failures and broken links are still reported. The exit code is 1 when there are gaps, 0 when there are none and 2 for input errors. No gaps means that the links exist. It does not show that the tests are sufficient or that manual results and approvals are true. A code change after a manual check is not reported.
