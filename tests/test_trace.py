@@ -150,6 +150,35 @@ class TraceTests(unittest.TestCase):
         self.commit()
         self.assertEqual(self.run_trace()[1], {"SRS-1: test_failed"})
 
+    def test_design_that_names_only_a_file(self):
+        self.write("app/ui.css", ".board {}\n")
+        self.write("app/main.js", "// start\ndraw();\n")
+        made = graph()
+        made["links"] = made["links"][1:]
+        main_js = {"id": "m", "label": "main.js", "file_type": "code"}
+        made["nodes"].append(
+            {**main_js, "source_file": "app/main.js", "source_location": "L1"}
+        )
+        for text, gaps, cell, node in (
+            ("`app/ui.css`", set(), "| app/ui.css |", "FILE:app/ui.css"),
+            ("`app/main.js`", set(), "| app/main.js |", "m"),
+            ("`app/gone.css`", {"SRS-1: broken_reference", "SRS-1: no_code"}, "", ""),
+            ("`out.json`", {"SRS-1: no_code"}, "", ""),
+            ("`tests/test_rule.py`", {"SRS-1: no_code"}, "", ""),
+        ):
+            self.write("DESIGN.md", f"# Design\n\n## SRS-1 Limit\n\n{text}\n")
+            self.commit()
+            with self.subTest(text), patch(f"{__name__}.graph", return_value=made):
+                self.assertEqual(self.run_trace()[1], gaps)
+                self.assertIn(cell, Path("out/rtm.md").read_text(encoding="utf-8"))
+                result = json.loads(Path("out/graph.json").read_text(encoding="utf-8"))
+                named = [
+                    x["target"]
+                    for x in result["links"]
+                    if x.get("meaning") == "names_file"
+                ]
+                self.assertEqual(named, [node] if node else [])
+
     def test_broken_reference_in_another_language(self):
         self.write("app/ui.js", "function draw() {}\n// gone was removed\n")
         self.write("app/ui.css", ".board {}\n")

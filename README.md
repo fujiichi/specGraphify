@@ -146,8 +146,8 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 | 欠け | 意味 |
 |---|---|
 | `no_refinement` | 下位の要求がない |
-| `no_design`、`no_code` | SRS に設計の見出しがない、または設計から `--code` のコードに届かない |
-| `broken_reference` | 設計書の `パス::関数名` が実在しない。Python 以外は、Graphify が抽出した名前と比べる |
+| `no_design`、`no_code` | SRS に設計の見出しがない、または設計から `--code` のコードやファイルに届かない |
+| `broken_reference` | 設計書の `パス::関数名` か、`--code` の下のファイルが実在しない。Python 以外の関数名は、Graphify が抽出した名前と比べる |
 | `no_test` | SRS に試験がない、または BRS に受入の項目がない |
 | `not_passed`、`test_failed` | 成功した結果がない、または失敗している |
 | `recheck` | 人が確認した後に `text` か `check` が変わった |
@@ -156,6 +156,7 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 | `graph_outdated` | Graphify のグラフがコミット済みの内容と合わない |
 
 - 欠けがあれば 1、なければ 0、入力エラーでは 2 を返します。
+- 設計書がバッククォートで囲んだファイル名だけを指す場合（HTML や CSS など）は、ファイルをノードにしてつなぎます。関数までは分からないので、できるだけ `パス::関数名` で書いてください。
 - 欠けがないことは、つながりがそろっていることだけを示します。試験の内容が十分か、人の確認や承認の記録が事実かは判定しません。
 - 人が確認した後にコードだけが変わっても `recheck` は出ません。確認した版は `revision` で分かります。
 - Git にコミットした内容だけを調べます。`stale` と同じく今と過去のコードを実行するので、信頼できるリポジトリだけで使ってください。

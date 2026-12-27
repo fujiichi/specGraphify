@@ -10,6 +10,7 @@ from .stale import _git, _inside, _linked, _must, _rows, _run, stale
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 RESULTS = ("pass", "fail", "skip")
 REFERENCE = re.compile(r"([\w./-]+\.[A-Za-z]\w*)::([A-Za-z_]\w*)")
+FILE = re.compile(r"`([\w./-]+\.[A-Za-z]\w*)`")
 # An approved deferral explains missing work, never a failure or a broken link.
 DEFERRABLE = {"no_refinement", "no_design", "no_code", "no_test", "not_passed"}
 # Behaviour is tested against SRS; acceptance is anchored to the business requirement.
@@ -88,11 +89,11 @@ class _Source:
         name = str(node.get("label", "")).lstrip(".").removesuffix("()")
         return line <= len(lines) and name in lines[line - 1]
 
-    def broken(self, node):
-        """References such as `app/rule.py::allowed` that no longer resolve."""
+    def _section(self, node):
+        """The design section under a heading node, with the folder it is in."""
         path, line = self._place(node)
         if path is None or not path.endswith(".md"):
-            return []
+            return "", PurePosixPath()
         lines = self.lines(path)[line - 1 :]
         level = len(lines[0]) - len(lines[0].lstrip("#")) if lines else 0
         section = lines[:1]
@@ -101,11 +102,32 @@ class _Source:
             if mark and len(mark[1]) <= level:
                 break
             section.append(text)
+        return "\n".join(section), PurePosixPath(path).parent
+
+    def broken(self, node, code):
+        """References such as `app/rule.py::allowed` that no longer resolve."""
+        text, folder = self._section(node)
         found = []
-        for file, name in REFERENCE.findall("\n".join(section)):
-            here = str(PurePosixPath(path).parent / file)
-            if not any(self._defines(f, name) for f in (file, here)):
+        for file, name in REFERENCE.findall(text):
+            if not any(self._defines(f, name) for f in (file, str(folder / file))):
                 found.append(f"{file}::{name}")
+        # A bare name may be an output or an example, so only full paths can be broken.
+        for file in FILE.findall(text):
+            if _under(file, code) and not self.exists(file):
+                found.append(file)
+        return found
+
+    def exists(self, path):
+        return _git("cat-file", "-e", f"{self.head}:./{path}").returncode == 0
+
+    def named(self, node, code):
+        """Committed code files that a design section names, such as `app/ui.css`."""
+        text, folder = self._section(node)
+        found = []
+        for file in FILE.findall(text):
+            for path in (str(PurePosixPath(file)), str(folder / file)):
+                if _under(path, code) and path not in found and self.exists(path):
+                    found.append(path)
         return found
 
     def _defines(self, file, name):
@@ -191,6 +213,16 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                 "source_file": file,
             }
         )
+
+    def file_node(file):
+        """Graphify's node for a file, or a new one for types it does not extract."""
+        label = PurePosixPath(file).name
+        for n in nodes:
+            if n.get("source_file") == file and n.get("label") == label:
+                return n
+        node = {"id": f"FILE:{file}", "label": label, "file_type": "code"}
+        add({**node, "node_kind": "file", "source_file": file})
+        return nodes[-1]
 
     linked = _linked(current)
     names = {}
@@ -283,16 +315,34 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                     and n not in targets
                 ):
                     targets.append(n)
-        if any(source.broken(n) for n in design):
+        outdated = not all(source.has(n) for n in design + targets)
+        for node in design:
+            for file in source.named(node, code):
+                if _under(file, [tests]) or any(
+                    n.get("source_file") == file for n in targets
+                ):
+                    continue
+                target = file_node(file)
+                targets.append(target)
+                if not any(
+                    x["source"] == node["id"] and x["target"] == target["id"]
+                    for x in links
+                ):
+                    connect(
+                        node["id"],
+                        target["id"],
+                        "references",
+                        "names_file",
+                        node["source_file"],
+                    )
+        if any(source.broken(n, code) for n in design):
             found.add("broken_reference")
         if level == "SRS":
             if not design:
                 found.add("no_design")
             elif not targets:
                 found.add("no_code")
-        if not all(source.has(n) for n in design + targets) or any(
-            n.get("in_graph") is False for n, _ in tested
-        ):
+        if outdated or any(n.get("in_graph") is False for n, _ in tested):
             found.add("graph_outdated")
         valid = [
             n for n, x in tested if n["result"] == "pass" and not x.get("outdated")
@@ -360,10 +410,11 @@ def matrix(graph):
             elif link.get("meaning") == "verified_by":
                 state = "要再確認" if link.get("outdated") else other["result"]
                 tested.append(f"[{state}] {other['label']}")
-        places = [
-            f"{by_id[i].get('source_file')}::{str(by_id[i]['label']).lstrip('.')}"
-            for i in n["trace_code"]
-        ]
+        places = []
+        for i in n["trace_code"]:
+            file, name = by_id[i].get("source_file"), str(by_id[i]["label"])
+            whole = PurePosixPath(str(file)).name == name
+            places.append(file if whole else f"{file}::{name.lstrip('.')}")
         change = n.get("last_change")
         deferred = row.get("deferred")
         gaps = list(n["trace_gaps"])
