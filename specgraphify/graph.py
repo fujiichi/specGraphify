@@ -115,12 +115,14 @@ def combine(rows, base=None, source="requirements.json"):
             }
         )
 
-        def connect(a, b, relation, location=location):
+        # Graphify follows these relation names by default; meaning keeps ours.
+        def connect(a, b, relation, meaning, location=location):
             links.append(
                 {
                     "source": a,
                     "target": b,
                     "relation": relation,
+                    "meaning": meaning,
                     "weight": 1.0,
                     "confidence": "EXTRACTED",
                     "source_file": source,
@@ -129,14 +131,14 @@ def combine(rows, base=None, source="requirements.json"):
             )
 
         for p in r["parents"]:
-            connect(p, key, "refined_by")
+            connect(p, key, "requires", "refined_by")
         if attached:
             for t in r.get("targets", []):
                 if t not in known:
                     raise ValueError(f"{key}: unknown Graphify target {t}")
                 anchors[key].add(t)
             for t in sorted(anchors[key]):
-                connect(key, t, "traces_to")
+                connect(key, t, "references", "traces_to")
             if key.startswith("SRS-") and not anchors[key]:
                 warnings.append(f"{key}: no Graphify link")
     return {**base, "nodes": nodes, "links": links}, warnings

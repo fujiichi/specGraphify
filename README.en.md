@@ -32,7 +32,7 @@ A connected path, or a test suite that passes, does not show that the current re
 
 ## Put test items in the graph and generate the matrix (development version)
 
-`specgraphify trace --code app --items test-items.json` writes `specgraphify-out/graph.json` and a readable `specgraphify-out/rtm.md`. Run `graphify update . --no-cluster` first, ignore both output directories in Git, and never edit the matrix by hand. Automated tests are run and become graph nodes linked from requirements by `verified_by`, under the same conditions as `stale`. Manual test items come from the optional JSON file, oldest result first:
+`specgraphify trace --code app --items test-items.json` writes `specgraphify-out/graph.json` and a readable `specgraphify-out/rtm.md`. Run `graphify update . --no-cluster` first, ignore both output directories in Git, and never edit the matrix by hand. Automated tests are run and become graph nodes linked from requirements (`meaning` is `verified_by`), under the same conditions as `stale`. Manual test items come from the optional JSON file, oldest result first:
 
 ```json
 [{"id": "TC-001", "text": "Staff can refuse a fourth request",
@@ -56,5 +56,7 @@ specgraphify build --graph graphify-out/graph.json
 graphify path BRS-001 "function_name()" --graph specgraphify-out/graph.json --undirected
 graphify path "function_name()" BRS-001 --graph specgraphify-out/graph.json --undirected
 ```
+
+In the development version, `graphify affected "function_name()" --graph specgraphify-out/graph.json --depth 8` lists what a change to a function may touch, up to the business requirements. It does not follow constants or relations of meaning, so a place missing from the list may still be affected. For this, the relation names changed after 0.2.0: `refined_by` is now `requires` and `traces_to` is now `references`. The old names remain in the `meaning` attribute of each link.
 
 The merged graph goes to a separate file. A path establishes traceability. Use independent tests to check behavior.

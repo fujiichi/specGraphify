@@ -74,7 +74,18 @@ graphify path "BRS-001" "関数名()" --graph specgraphify-out/graph.json --undi
 graphify path "関数名()" "BRS-001" --graph specgraphify-out/graph.json --undirected
 ```
 
-経路では `refined_by` が上位から下位の要求、`traces_to` が要求から設計見出しなどへの対応を表します。以降の `references` や `calls` は Graphify の抽出結果です。経路の存在は要求充足の証明にはなりません。
+経路の存在は要求充足の証明にはなりません。
+
+開発版では、関数を変えると影響を受ける所を、Graphify の `affected` で業務要求まで調べられます。
+
+```sh
+graphify affected "関数名()" --graph specgraphify-out/graph.json --depth 8
+```
+
+- 既定の深さは2です。業務要求まで調べる場合は `--depth 8` のように指定します。
+- `affected` は、使っている側と上位の要求へ進みます。要求から始める場合は、7の対応表で対応する関数を調べて起点にします。
+- 定数、数値の意味の関係、呼出しとして抽出されない処理はたどれません。結果にない所を「影響なし」としないでください。
+- **0.2.0 からの変更**：`refined_by` は `requires`、`traces_to` は `references` という関係名になりました。元の名前は、つながりの `meaning` に残します。関係名を直接使う処理は直してください。
 
 ### 5. 確認の記録を残す
 
@@ -111,7 +122,7 @@ specgraphify stale --code app --tests tests --since v1.0
 
 ### 7. テスト項目もグラフに入れ、対応表を作る（開発版）
 
-対応表（RTM）を手で書かず、要求、設計書、コード、試験から毎回作ります。テスト項目と結果はグラフのノードになり、対応表はそのグラフだけから出力します。
+対応表（RTM）を手で書かず、要求、設計書、コード、試験から毎回作ります。テスト項目と結果はグラフのノードになり、対応表はそのグラフだけから出力します。このグラフは4の `affected` にも使えます。
 
 ```sh
 graphify update . --no-cluster
@@ -121,7 +132,7 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 
 `specgraphify-out/graph.json` と、人が読む `specgraphify-out/rtm.md` ができます。どちらも生成物なので、`graphify-out/` と合わせて `.gitignore` に入れ、手で編集しないでください。
 
-- **自動試験**：その場で実行し、名前か説明に書かれた要求 ID と `verified_by` で結びます。対応付けと実行の条件は `stale` と同じです。
+- **自動試験**：その場で実行し、名前か説明に書かれた要求 ID と結びます（`meaning` は `verified_by`）。対応付けと実行の条件は `stale` と同じです。
 - **人が行う試験**：`--items` の JSON に書きます。`results` は古い順に追加し、最後の結果を使います。まだ実施していなければ `results` を省きます。`revision` は確認したコミットかタグです。
 
 ```json

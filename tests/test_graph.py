@@ -71,14 +71,14 @@ class ContractTests(unittest.TestCase):
         self.base["nodes"][0]["label"] = "SRS-10 other"
         merged, w = combine(self.rows, self.base)
         self.assertEqual(len(w), 2)
-        self.assertFalse(any(x["relation"] == "traces_to" for x in merged["links"]))
+        self.assertFalse(any(x.get("meaning") == "traces_to" for x in merged["links"]))
 
     def test_explicit_targets(self):
         self.rows[-1]["targets"] = ["h", "f"]
         merged, w = combine(self.rows, self.base)
         self.assertEqual(w, [])
         self.assertEqual(
-            [x["target"] for x in merged["links"] if x["relation"] == "traces_to"],
+            [x["target"] for x in merged["links"] if x.get("meaning") == "traces_to"],
             ["f", "h"],
         )
         self.rows[-1]["targets"] = ["missing"]

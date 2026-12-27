@@ -118,7 +118,7 @@ class TraceTests(unittest.TestCase):
         }
         automated = "TEST:test_rule.RuleTest.test_limit"
         self.assertEqual(kinds, {automated: "pass", "TC-001": "pass"})
-        links = {(x["source"], x["relation"], x["target"]) for x in made["links"]}
+        links = {(x["source"], x.get("meaning"), x["target"]) for x in made["links"]}
         self.assertIn(("SRS-1", "verified_by", automated), links)
         self.assertIn((automated, "implemented_by", "t"), links)
         self.assertIn(("BRS-1", "verified_by", "TC-001"), links)

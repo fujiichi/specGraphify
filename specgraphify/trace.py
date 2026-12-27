@@ -167,12 +167,13 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         by_id[node["id"]] = node
         nodes.append(node)
 
-    def connect(a, b, relation, file):
+    def connect(a, b, relation, meaning, file):
         links.append(
             {
                 "source": a,
                 "target": b,
                 "relation": relation,
+                "meaning": meaning,
                 "weight": 1.0,
                 "confidence": "EXTRACTED",
                 "source_file": file,
@@ -202,10 +203,10 @@ def trace(requirements, graph, code, tests, items=None, since=None):
             }
         )
         if method:
-            connect(key, method["id"], "implemented_by", file)
+            connect(key, method["id"], "references", "implemented_by", file)
         for r in sorted(names[name]):
             if r in now:
-                connect(r, key, "verified_by", file)
+                connect(r, key, "requires", "verified_by", file)
             else:
                 general.append(f"{name}: unknown requirement {r}")
     for item in manual:
@@ -235,7 +236,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                 continue
             old = checked.get(r, {})
             same = all(old.get(f) == now[r][f] for f in ("text", "check"))
-            connect(r, item["id"], "verified_by", file)
+            connect(r, item["id"], "requires", "verified_by", file)
             links[-1]["outdated"] = bool(last) and not same
     for r in changed:
         by_id[r["id"]]["last_change"] = {
@@ -251,9 +252,9 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         design, targets, tested = [], [], []
         for link in out.get(key, []):
             node = by_id[link["target"]]
-            if link["relation"] == "traces_to":
+            if link.get("meaning") == "traces_to":
                 design.append(node)
-            elif link["relation"] == "verified_by":
+            elif link.get("meaning") == "verified_by":
                 tested.append((node, link))
         for node in design:
             reached = [
@@ -342,9 +343,9 @@ def matrix(graph):
         row, design, tested = n["requirement"], [], []
         for link in out.get(n["id"], []):
             other = by_id[link["target"]]
-            if link["relation"] == "traces_to":
+            if link.get("meaning") == "traces_to":
                 design.append(other.get("label", other["id"]))
-            elif link["relation"] == "verified_by":
+            elif link.get("meaning") == "verified_by":
                 state = "要再確認" if link.get("outdated") else other["result"]
                 tested.append(f"[{state}] {other['label']}")
         places = [
