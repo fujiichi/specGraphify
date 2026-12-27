@@ -8,6 +8,7 @@ from .graph import ID, combine
 from .load import loads
 from .parameters import check, declared, same_declarations, show
 from .stale import _git, _inside, _linked, _must, _rows, _run, stale
+from .values import unquoted
 
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 RESULTS = ("pass", "fail", "skip")
@@ -296,11 +297,16 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
     wanted = {r["id"]: declared(r) for r in rows}
     gaps = {key: set() for key in now}
     general = [
-        w for w in warnings if "no refinement" not in w and "no Graphify" not in w
+        w
+        for w in warnings
+        if not any(x in w for x in ("no refinement", "no Graphify", ": quote_"))
     ]
     for w in warnings:
         if "no refinement" in w:
             gaps[w.split(":")[0]].add("no_refinement")
+        elif ": quote_" in w:
+            key, problem = w.split(": ", 1)
+            gaps[key].add(problem)
     general += [f"{tests}: {p}" for p in problems]
 
     def add(node):
@@ -571,6 +577,8 @@ def matrix(graph):
                 text += (
                     "（見つからない）" if x["state"] == "missing" else "（読めない）"
                 )
+            if "conversion" in x:
+                text += f"（換算: {x['conversion']}）"
             values.append(text)
         change = n.get("last_change")
         deferred = row.get("deferred")
@@ -590,6 +598,23 @@ def matrix(graph):
             gaps,
         )
         yield "| " + " | ".join(cell(c) for c in cells) + " |"
+    loose = [
+        (n["id"], unquoted(n["requirement"], n["requirement"].get("parameters", [])))
+        for n in graph["nodes"]
+        if n.get("node_kind") == "requirement" and n["id"].startswith("SRS-")
+    ]
+    if any(found for _, found in loose):
+        yield ""
+        yield "## 引用で結ばれていない数値（参考）"
+        yield ""
+        yield "`parameters` の `quote` がない SRS の数値です。欠けには数えません。"
+        yield "コードや設定が持つ値が残っていないかを、人が確かめてください。"
+        yield ""
+        yield "| 要求 | 数値 |"
+        yield "|---|---|"
+        for key, found in loose:
+            if found:
+                yield f"| {key} | {cell(found)} |"
     if graph["trace"]["general_gaps"]:
         yield ""
         yield "## そのほかの欠け"

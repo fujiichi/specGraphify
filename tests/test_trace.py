@@ -464,6 +464,28 @@ class TraceTests(unittest.TestCase):
                 self.commit()
                 self.assertEqual("BRS-1: recheck" in self.run_trace()[1], recheck)
 
+    def test_quotes_tie_values_to_the_text(self):
+        def declare(text, **more):
+            changed = rows()
+            changed[3]["text"] = text
+            item = {"ref": "app/rule.py::LIMIT", "value": 3, **more}
+            changed[3]["parameters"] = [item]
+            self.write("requirements.json", json.dumps(changed))
+            self.commit()
+            gaps = {x for x in self.run_trace()[1] if "quote" in x}
+            return gaps, Path("out/rtm.md").read_text("utf-8")
+
+        gaps, table = declare("1人3冊まで", quote="3冊")
+        self.assertEqual(gaps, set())
+        self.assertIn("| SRS-1 | 【1】人3冊まで |", table)
+        gaps, _ = declare("1人4冊まで", quote="4冊")
+        self.assertEqual(gaps, {"SRS-1: quote_mismatch (app/rule.py::LIMIT: 4冊)"})
+        gaps, table = declare("3冊まで", quote="3冊")
+        self.assertEqual(gaps, set())
+        self.assertNotIn("引用で結ばれていない数値", table)
+        _, table = declare("三冊まで", quote="三冊", conversion="漢数字")
+        self.assertIn("LIMIT = 3（換算: 漢数字）", table)
+
     def test_output_never_replaces_a_parameter_file(self):
         changed = rows()
         changed[3]["parameters"] = [{"ref": "out/graph.json#/n", "value": 3}]

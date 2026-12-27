@@ -3,6 +3,7 @@
 import re
 
 from .parameters import declared
+from .values import problems
 
 LEVELS = ("BRS", "StRS", "SyRS", "SRS")
 ID = re.compile(r"(?:BRS|StRS|SyRS|SRS)-[0-9]+")
@@ -26,7 +27,7 @@ def strings(row, key):
 def validate(rows):
     if not isinstance(rows, list) or not rows:
         raise ValueError("expected a non-empty requirements array")
-    levels = {}
+    levels, quotes = {}, []
     for i, r in enumerate(rows, 1):
         if (
             not isinstance(r, dict)
@@ -44,7 +45,7 @@ def validate(rows):
         if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
             raise ValueError(f"{name}: only BRS has an empty parents list")
         strings(r, "targets")
-        declared(r)
+        quotes += [f"{name}: {p}" for p in problems(r, declared(r))]
     parents = set()
     for r in rows:
         for p in r["parents"]:
@@ -53,7 +54,7 @@ def validate(rows):
             parents.add(p)
     return [
         f"{k}: no refinement" for k, v in levels.items() if v < 3 and k not in parents
-    ]
+    ] + quotes
 
 
 def notes(rows):

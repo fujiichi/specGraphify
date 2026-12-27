@@ -47,6 +47,13 @@ def declared(row):
             raise ValueError(f"{row['id']}: duplicate parameter {ref}")
         if _holds(x["value"], lambda v: isinstance(v, Rounded)):
             raise ValueError(f"{row['id']}: the value of {ref} has too many digits")
+        for key in ("quote", "conversion"):
+            if key in x and (not isinstance(x[key], str) or not x[key].strip()):
+                raise ValueError(f"{row['id']}: {key} of {ref} must be non-empty text")
+        if ("conversion" in x or "quote_from" in x) and "quote" not in x:
+            raise ValueError(f"{row['id']}: {ref} needs a quote")
+        if x.get("quote_from", "text") not in ("text", "check"):
+            raise ValueError(f"{row['id']}: quote_from of {ref} must be text or check")
         seen.add(ref)
     return items
 
