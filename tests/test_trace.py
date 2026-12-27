@@ -142,6 +142,37 @@ class TraceTests(unittest.TestCase):
             self.commit()
             self.assertEqual(self.run_trace()[1], gaps)
 
+    def test_unresolved_parent_stays_visible(self):
+        extra = {"id": "StRS-2", "text": "why?", "parents": [], "source": "L"}
+        extra = {**extra, "check": "c", "status": "open"}
+        ok = {"reason": "next release", "approval": "owner"}
+        for more in ({"no_refinement": "asked first"}, {"deferred": ok}):
+            with self.subTest(more):
+                changed = [*rows(), {**extra, **more}]
+                self.write("requirements.json", json.dumps(changed))
+                self.commit()
+                code, found = self.run_trace()
+                self.assertEqual(code, 1)
+                self.assertIn("StRS-2: parent_unresolved", found)
+                table = Path("out/rtm.md").read_text(encoding="utf-8")
+                self.assertIn("| StRS-2 why? | 未決 |", table)
+                self.assertIn("## 未決の要求\n", table)
+                self.assertIn("- StRS-2 why?", table)
+
+    def test_requirement_without_refinement_needs_its_own_test(self):
+        leaf = {"id": "SyRS-2", "text": "fast", "parents": ["StRS-1"], "source": "L"}
+        leaf = {**leaf, "check": "c", "no_refinement": "met by the whole system"}
+        self.write("requirements.json", json.dumps([*rows(), leaf]))
+        added = self.commit()
+        self.assertEqual(self.run_trace(), (1, {"SyRS-2: no_test"}))
+        self.items([self.result], ("BRS-1", "SyRS-2"))
+        self.commit()
+        # The recorded check is older than the requirement.
+        self.assertEqual(self.run_trace(), (1, {"SyRS-2: recheck"}))
+        self.items([{**self.result, "revision": added}], ("BRS-1", "SyRS-2"))
+        self.commit()
+        self.assertEqual(self.run_trace(), (0, set()))
+
     def test_deferral_does_not_hide_a_failure(self):
         changed = rows()
         changed[-1]["deferred"] = {"reason": "later", "approval": "owner"}

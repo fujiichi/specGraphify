@@ -8,7 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from .diff import compare, format_diff
-from .graph import combine, notes, validate
+from .graph import combine, notes, undecided, validate
 from .load import loads
 from .parameters import files_of
 from .stale import format_stale, stale
@@ -135,7 +135,7 @@ def main(argv=None):
             before, after = read(a.before), read(a.after)
             report, gaps = compare(before, after)
             hints = [f"before: {n}" for n in notes(before)]
-            hints += [f"after: {n}" for n in notes(after)]
+            hints += [f"after: {n}" for n in notes(after) + undecided(after)]
             if a.json:
                 # PowerShell decodes pipes with a legacy code page; ASCII survives it.
                 ascii_only = not sys.stdout.isatty()
@@ -173,7 +173,7 @@ def main(argv=None):
         elif a.command == "check":
             rows = read(a.requirements)
             gaps = validate(rows)
-            hints = notes(rows)
+            hints = notes(rows) + undecided(rows)
             print(f"requirements={len(rows)}")
         else:
             rows = read(a.requirements)
@@ -181,7 +181,7 @@ def main(argv=None):
             if a.graph and graph is None:
                 raise ValueError("empty Graphify input")
             merged, gaps = combine(rows, graph, a.requirements.name)
-            hints = notes(rows)
+            hints = notes(rows) + undecided(rows)
             dest = a.output
             _separate([dest], [a.requirements, a.graph, *map(Path, files_of(rows))])
             dest.parent.mkdir(parents=True, exist_ok=True)

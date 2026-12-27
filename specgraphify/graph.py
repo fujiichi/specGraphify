@@ -42,8 +42,16 @@ def validate(rows):
         for key in ("text", "check", "source"):
             if not isinstance(r.get(key), str) or not r[key].strip():
                 raise ValueError(f"{name}: missing {key}")
-        if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
-            raise ValueError(f"{name}: only BRS has an empty parents list")
+        if "parents" not in r:
+            raise ValueError(f"{name}: missing parents")
+        if strings(r, "parents"):
+            if not levels[name]:
+                raise ValueError(f"{name}: BRS has an empty parents list")
+        elif levels[name] and r.get("status") != "open":
+            raise ValueError(
+                f"{name}: only BRS has an empty parents list; "
+                "if the purpose is unknown, set status to open"
+            )
         strings(r, "targets")
         quotes += [f"{name}: {p}" for p in problems(r, declared(r))]
     parents = set()
@@ -52,19 +60,41 @@ def validate(rows):
             if levels.get(p) != levels[r["id"]] - 1:
                 raise ValueError(f"{r['id']}: missing or wrong-level parent {p}")
             parents.add(p)
-    return [
-        f"{k}: no refinement" for k, v in levels.items() if v < 3 and k not in parents
-    ] + quotes
+    found = []
+    for r in rows:
+        name = r["id"]
+        if levels[name] and not r["parents"]:
+            # Asking for details would invite them before the purpose is known.
+            found.append(f"{name}: parent unresolved")
+        elif levels[name] < 3 and name not in parents and not is_leaf(r):
+            found.append(f"{name}: no refinement")
+    return found + quotes
+
+
+def is_leaf(row):
+    """Tell whether a requirement states why it needs no lower requirement."""
+    reason = row.get("no_refinement")
+    return isinstance(reason, str) and bool(reason.strip())
+
+
+def undecided(rows):
+    """List open requirements, connected or not; a link does not settle them."""
+    return [f"{r['id']}: status is open" for r in rows if r.get("status") == "open"]
 
 
 def notes(rows):
     """Describe optional values v0.2 does not recognize; v0.1 allowed any value."""
     found = []
+    refined = {p for r in rows for p in r["parents"]}
     for r in rows:
+        if is_leaf(r) and r["id"] in refined:
+            found.append(
+                f"{r['id']}: no_refinement is set but lower requirements exist"
+            )
         for key, choices in CHOICES.items():
             if key in r and r[key] not in choices:
                 found.append(f"{r['id']}: {key} is not one of {', '.join(choices)}")
-        for key in ("rationale", "assumption"):
+        for key in ("rationale", "assumption", "no_refinement"):
             if key in r and (not isinstance(r[key], str) or not r[key].strip()):
                 found.append(f"{r['id']}: {key} is not non-empty text")
     return found

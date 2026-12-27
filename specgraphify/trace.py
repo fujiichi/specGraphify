@@ -4,7 +4,7 @@ import posixpath
 import re
 from pathlib import Path, PurePosixPath
 
-from .graph import ID, combine
+from .graph import ID, combine, is_leaf, undecided
 from .load import loads
 from .parameters import check, declared, same_declarations, show
 from .stale import _git, _inside, _linked, _must, _rows, _run, stale
@@ -306,11 +306,16 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
     general = [
         w
         for w in warnings
-        if not any(x in w for x in ("no refinement", "no Graphify", ": quote_"))
+        if not any(
+            x in w
+            for x in ("no refinement", "parent unresolved", "no Graphify", ": quote_")
+        )
     ]
     for w in warnings:
         if "no refinement" in w:
             gaps[w.split(":")[0]].add("no_refinement")
+        elif "parent unresolved" in w:
+            gaps[w.split(":")[0]].add("parent_unresolved")
         elif ": quote_" in w:
             key, problem = w.split(": ", 1)
             gaps[key].add(problem)
@@ -519,7 +524,7 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
             found.add("recheck")
         elif not valid and tested and "test_failed" not in found:
             found.add("not_passed")
-        if not tested and level in TESTED:
+        if not tested and (level in TESTED or is_leaf(row)):
             found.add("no_test")
         change = by_id[key].get("last_change", {}).get("tests")
         confirmed = any(n["test_kind"] == "manual" for n in valid)
@@ -536,7 +541,7 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
         by_id[key]["trace_code"] = [n["id"] for n in targets]
         by_id[key]["trace_gaps"] = sorted(found)
     merged["trace"] = {"revision": head, "general_gaps": general}
-    return merged, notes
+    return merged, notes + undecided(rows)
 
 
 def gaps_of(graph):
@@ -604,7 +609,7 @@ def matrix(graph):
             )
         cells = (
             [n["label"]],
-            row["parents"],
+            row["parents"] or (["未決"] if "parent_unresolved" in gaps else []),
             design,
             places,
             values,
@@ -613,6 +618,20 @@ def matrix(graph):
             gaps,
         )
         yield "| " + " | ".join(cell(c) for c in cells) + " |"
+    waiting = [
+        n
+        for n in graph["nodes"]
+        if n.get("node_kind") == "requirement"
+        and n["requirement"].get("status") == "open"
+    ]
+    if waiting:
+        yield ""
+        yield "## 未決の要求"
+        yield ""
+        yield "`status` が `open` の要求です。上位とつながっていても、内容は決まっていません。"
+        yield ""
+        for n in waiting:
+            yield "- " + cell([n["label"]])
     loose = [
         (n["id"], unquoted(n["requirement"], n["requirement"].get("parameters", [])))
         for n in graph["nodes"]
