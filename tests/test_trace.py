@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from specgraphify import main
 
@@ -148,6 +149,26 @@ class TraceTests(unittest.TestCase):
         self.write("app/rule.py", CODE.replace("n <= LIMIT", "True"))
         self.commit()
         self.assertEqual(self.run_trace()[1], {"SRS-1: test_failed"})
+
+    def test_broken_reference_in_another_language(self):
+        self.write("app/ui.js", "function draw() {}\n// gone was removed\n")
+        self.write("app/ui.css", ".board {}\n")
+        made = graph()
+        node = {"id": "j", "label": "draw()", "file_type": "code"}
+        made["nodes"].append(
+            {**node, "source_file": "app/ui.js", "source_location": "L1"}
+        )
+        for name, gaps in (
+            ("app/ui.js::draw", set()),
+            ("app/ui.js::gone", {"SRS-1: broken_reference"}),
+            ("app/ui.css::board", set()),
+            ("app/none.js::draw", {"SRS-1: broken_reference"}),
+        ):
+            both = f"`app/rule.py::allowed` and `{name}`"
+            self.write("DESIGN.md", DESIGN.replace("`app/rule.py::allowed`", both))
+            self.commit()
+            with self.subTest(name), patch(f"{__name__}.graph", return_value=made):
+                self.assertEqual(self.run_trace()[1], gaps)
 
     def test_broken_design_reference_and_outdated_graph(self):
         self.write("app/rule.py", CODE + "\n\ndef other():\n    pass\n")

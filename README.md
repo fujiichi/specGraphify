@@ -147,7 +147,7 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 |---|---|
 | `no_refinement` | 下位の要求がない |
 | `no_design`、`no_code` | SRS に設計の見出しがない、または設計から `--code` のコードに届かない |
-| `broken_reference` | 設計書の `パス::関数名` が実在しない |
+| `broken_reference` | 設計書の `パス::関数名` が実在しない。Python 以外は、Graphify が抽出した名前と比べる |
 | `no_test` | SRS に試験がない、または BRS に受入の項目がない |
 | `not_passed`、`test_failed` | 成功した結果がない、または失敗している |
 | `recheck` | 人が確認した後に `text` か `check` が変わった |

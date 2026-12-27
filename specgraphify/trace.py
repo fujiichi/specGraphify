@@ -9,7 +9,7 @@ from .stale import _git, _inside, _linked, _must, _rows, _run, stale
 
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 RESULTS = ("pass", "fail", "skip")
-REFERENCE = re.compile(r"([\w./-]+\.py)::([A-Za-z_]\w*)")
+REFERENCE = re.compile(r"([\w./-]+\.[A-Za-z]\w*)::([A-Za-z_]\w*)")
 # An approved deferral explains missing work, never a failure or a broken link.
 DEFERRABLE = {"no_refinement", "no_design", "no_code", "no_test", "not_passed"}
 # Behaviour is tested against SRS; acceptance is anchored to the business requirement.
@@ -60,8 +60,12 @@ def _under(path, roots):
 class _Source:
     """Compare Graphify nodes with the committed files they were extracted from."""
 
-    def __init__(self, head):
-        self.head, self.files = head, {}
+    def __init__(self, head, nodes=()):
+        self.head, self.files, self.names = head, {}, {}
+        for n in nodes:
+            if n.get("file_type") == "code":
+                label = str(n.get("label", "")).lstrip(".").removesuffix("()")
+                self.names.setdefault(n.get("source_file"), set()).add(label)
 
     def lines(self, path):
         if path not in self.files:
@@ -100,12 +104,20 @@ class _Source:
         found = []
         for file, name in REFERENCE.findall("\n".join(section)):
             here = str(PurePosixPath(path).parent / file)
-            define = re.compile(
-                rf"\s*(?:(?:async\s+)?def|class)\s+{name}\b|{name}\s*[:=]"
-            )
-            if not any(define.match(x) for f in (file, here) for x in self.lines(f)):
+            if not any(self._defines(f, name) for f in (file, here)):
                 found.append(f"{file}::{name}")
         return found
+
+    def _defines(self, file, name):
+        lines = self.lines(file)
+        if file.endswith(".py"):
+            define = rf"\s*(?:(?:async\s+)?def|class)\s+{name}\b|{name}\s*[:=]"
+            return any(re.match(define, x) for x in lines)
+        # Other languages: trust the names Graphify extracted. Without any, a mention
+        # in the file is all that can be checked.
+        if lines and file in self.names:
+            return name in self.names[file]
+        return any(re.search(rf"\b{name}\b", x) for x in lines)
 
 
 def _test_nodes(graph, tests):
@@ -151,7 +163,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         notes = [n for n in notes if "does not pass now" not in n]
     nodes, links = merged["nodes"], merged["links"]
     by_id = {n["id"]: n for n in nodes}
-    source, methods = _Source(head), _test_nodes(graph, tests)
+    source, methods = _Source(head, graph["nodes"]), _test_nodes(graph, tests)
     now = {r["id"]: r for r in rows}
     gaps = {key: set() for key in now}
     general = [
