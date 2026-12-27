@@ -6,7 +6,7 @@ Trace requirements from business goals to Markdown design headings and functions
 
 ## Quick start
 
-Run `python -m pip install .` in this checkout. In your own project, give your agent a UTF-8 brief and ask it to run `specgraphify prompt brief.md` and follow the printed instructions. The bundled instructions are in Japanese. The CLI itself does not call an AI service. For repeat use, `specgraphify skill` prints a shared SKILL.md for Codex and Claude Code. v0.2.0 was tried with Claude Code only, not yet with Codex.
+Run `python -m pip install .` in this checkout. In your own project, give your agent a UTF-8 brief and ask it to run `specgraphify prompt brief.md` and follow the printed instructions. The bundled instructions are in Japanese. The CLI itself does not call an AI service. For repeat use, `specgraphify skill` prints a shared SKILL.md for Codex and Claude Code. v0.2.0 was tried with Claude Code only, not yet with Codex. `trace`, added in v0.3.0, was tried on a copy of one finished JavaScript project, not during ongoing development.
 
 ```sh
 specgraphify check requirements.json
@@ -26,11 +26,11 @@ The comparison matches exact IDs and separates additions, removal candidates, fi
 
 A connected path, or a test suite that passes, does not show that the current requirement was checked. Old tests can still pass after a condition changes. Put the requirement ID in test names or descriptions, and add a test when a condition changes. For manual and field checks, note the date, the version (commit or tag), the requirement ID, the values tried and the result. Keep the requirements JSON and these notes in Git, so the wording at the time of each check can be recovered. specGraphify does not read free-form notes or decide whether a requirement is confirmed.
 
-## Check that tests noticed a requirement change (development version)
+## Check that tests noticed a requirement change
 
 `specgraphify stale --code app` runs today's `unittest` tests against the code from just before each requirement last changed. Tests are matched by the requirement ID in their name or docstring. `not_noticed` means every matching test also passes on the old code, so compare the two wordings and add a test if the condition changed. `unclear` means the tests could not finish on the old code, and `no_test` means no passing test names the ID. `noticed` does not mean the requirement is verified, and unchanged requirements are not checked. Only committed files are used; change a requirement and its code in the same commit. The command runs current and past code in a temporary copy, so use it only on repositories you trust. It exits with 1 for `not_noticed` or `unclear`, 2 for input errors, and 0 otherwise.
 
-## Put test items in the graph and generate the matrix (development version)
+## Put test items in the graph and generate the matrix
 
 `specgraphify trace --code app --items test-items.json` writes `specgraphify-out/graph.json` and a readable `specgraphify-out/rtm.md`. Run `graphify update . --no-cluster` first, ignore both output directories in Git, and never edit the matrix by hand. Automated tests are run and become graph nodes linked from requirements (`meaning` is `verified_by`), under the same conditions as `stale`. Manual test items come from the optional JSON file, oldest result first:
 
@@ -57,6 +57,6 @@ graphify path BRS-001 "function_name()" --graph specgraphify-out/graph.json --un
 graphify path "function_name()" BRS-001 --graph specgraphify-out/graph.json --undirected
 ```
 
-In the development version, `graphify affected "function_name()" --graph specgraphify-out/graph.json --depth 8` lists what a change to a function may touch, up to the business requirements. It does not follow constants or relations of meaning, so a place missing from the list may still be affected. For this, the relation names changed after 0.2.0: `refined_by` is now `requires` and `traces_to` is now `references`. The old names remain in the `meaning` attribute of each link.
+`graphify affected "function_name()" --graph specgraphify-out/graph.json --depth 8` lists what a change to a function may touch, up to the business requirements. It does not follow constants or relations of meaning, so a place missing from the list may still be affected. For this, the relation names changed after 0.2.0: `refined_by` is now `requires` and `traces_to` is now `references`. The old names remain in the `meaning` attribute of each link.
 
 The merged graph goes to a separate file. A path establishes traceability. Use independent tests to check behavior.

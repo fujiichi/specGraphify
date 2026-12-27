@@ -2,7 +2,7 @@
 
 [English quick start](README.en.md)
 
-> v0.2.0。v0.1 の5項目で始められます。新しく `diff` と `skill` を使えます。
+> v0.3.0。要求、設計、コード、テスト項目の対応表をグラフから作り、欠けを知らせる `trace` と、要求の変更に試験が気づくかを調べる `stale` を加えました。v0.1 の5項目で始められます。
 
 **業務要求から設計書と関数へ。関数から、その実装が必要になった理由へ。**
 
@@ -76,7 +76,7 @@ graphify path "関数名()" "BRS-001" --graph specgraphify-out/graph.json --undi
 
 経路の存在は要求充足の証明にはなりません。
 
-開発版では、関数を変えると影響を受ける所を、Graphify の `affected` で業務要求まで調べられます。
+関数を変えると影響を受ける所を、Graphify の `affected` で業務要求まで調べられます。
 
 ```sh
 graphify affected "関数名()" --graph specgraphify-out/graph.json --depth 8
@@ -96,7 +96,7 @@ graphify affected "関数名()" --graph specgraphify-out/graph.json --depth 8
 
 要求 JSON とメモを Git で管理すると、確認した時点の要求の文言を後から調べられます。
 
-### 6. 変更に試験が追いついているか調べる（開発版）
+### 6. 変更に試験が追いついているか調べる
 
 上限を5件から3件に変えても、試験が「9件は断る」しか見ていなければ成功し続けます。`stale` は、**要求が変わる直前のコードに今の試験をかけ**、その変更に気づく試験があるかを調べます。AI は使いません。
 
@@ -120,7 +120,7 @@ specgraphify stale --code app --tests tests --since v1.0
 - 試験は一時フォルダの写しで実行し、リポジトリのファイルは書き換えません。ただし、**今と過去のコードを実際に動かす**ので、信頼できるリポジトリだけで使ってください。写しの直下から `import` できる構成が必要です。
 - `not_noticed` か `unclear` があれば 1、なければ 0、入力エラーでは 2 を返します。`no_test` だけなら 0 です。
 
-### 7. テスト項目もグラフに入れ、対応表を作る（開発版）
+### 7. テスト項目もグラフに入れ、対応表を作る
 
 対応表（RTM）を手で書かず、要求、設計書、コード、試験から毎回作ります。テスト項目と結果はグラフのノードになり、対応表はそのグラフだけから出力します。このグラフは4の `affected` にも使えます。
 
@@ -174,7 +174,7 @@ mkdir -p .claude/skills/specgraphify
 (set -C; specgraphify skill > .claude/skills/specgraphify/SKILL.md)
 ```
 
-CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。v0.2.0 の試用は Claude Code で行いました。Codex での動作は未確認です。
+CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。v0.2.0 の試用は Claude Code で行いました。Codex での動作は未確認です。v0.3.0 で加えた `trace` は、完了した JavaScript のプロジェクト1件の写しで試しました。開発しながらの利用は確かめていません。
 
 ## 入力の約束
 
