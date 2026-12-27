@@ -388,6 +388,57 @@ class TraceTests(unittest.TestCase):
                     self.run_trace()
                 self.assertEqual(caught.exception.code, 2)
 
+    def test_declared_parameters(self):
+        """Either side changing alone is a gap; both changing together is not."""
+        conf = "config/app.json"
+
+        def found():
+            return {x for x in self.run_trace()[1] if "parameter" in x}
+
+        def declare(limit, days):
+            changed = rows()
+            changed[3]["parameters"] = [
+                {"ref": "app/rule.py::LIMIT", "value": limit},
+                {"ref": f"{conf}#/days", "value": days},
+            ]
+            return json.dumps(changed)
+
+        self.write("requirements.json", declare(3, 14))
+        self.write(conf, '{"days": 14}')
+        self.commit()
+        self.assertEqual(found(), set())
+        out = json.loads(Path("out/graph.json").read_text("utf-8"))
+        targets = {
+            x["target"]
+            for x in out["links"]
+            if x["source"] == "SRS-1" and x.get("meaning") == "sets_value"
+        }
+        self.assertEqual(targets, {"PARAM:app/rule.py::LIMIT", f"PARAM:{conf}#/days"})
+        table = Path("out/rtm.md").read_text("utf-8")
+        self.assertIn(f"{conf}#/days = 14", table)
+        for name, path, text, gaps in (
+            ("setting", conf, '{"days": 7}', {"SRS-1: parameter_mismatch"}),
+            ("requirement", "requirements.json", declare(3, 7), set()),
+            ("renamed", conf, '{"day": 7}', {"SRS-1: parameter_missing"}),
+            ("restored", conf, '{"days": 7}', set()),
+            (
+                "constant",
+                "app/rule.py",
+                CODE.replace("3", "4", 1),
+                {"SRS-1: parameter_mismatch"},
+            ),
+            (
+                "computed",
+                "app/rule.py",
+                CODE.replace("3", "1 + 2", 1),
+                {"SRS-1: parameter_unreadable"},
+            ),
+        ):
+            with self.subTest(name):
+                self.write(path, text)
+                self.commit()
+                self.assertEqual(found(), gaps)
+
 
 if __name__ == "__main__":
     unittest.main()

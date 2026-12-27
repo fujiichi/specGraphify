@@ -164,6 +164,29 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 - 人が確認した後にコードだけが変わっても `recheck` は出ません。確認した版は `revision` で分かります。
 - Git にコミットした内容だけを調べます。`stale` と同じく今と過去のコードを実行するので、信頼できるリポジトリだけで使ってください。
 
+### 8. 要求の値と、コードや設定の値を照合する
+
+要求に `parameters` を書くと、`trace` がコミット済みの値と一致するかを調べます。
+
+```json
+{"id": "SRS-006", "text": "仕上がりから30日を過ぎた品に保管料を加える", "...": "...",
+ "parameters": [
+   {"ref": "app/storage.py::FREE_DAYS", "value": 30},
+   {"ref": "config/app.json#/loan/limit", "value": 7}]}
+```
+
+- `ref` は、Python のモジュール直下の定数（`ファイル::名前`）か、JSON の項目（`ファイル#/キー/キー`、JSON Pointer 形式）です。
+- `value` には、要求が定める値を書きます。コードの今の値を写すだけでは、照合の意味がありません。
+- グラフでは要求とつながるので、`graphify affected "FREE_DAYS" --graph specgraphify-out/graph.json --depth 8` で、その値を定める要求から業務要求までたどれます。
+
+| 表示 | 意味 |
+|---|---|
+| `parameter_mismatch` | 要求の値と実際の値が違う。どちらが正しいかは人が決める |
+| `parameter_missing` | ファイル、定数、項目が見つからない。削除や改名の可能性がある |
+| `parameter_unreadable` | 値を確実に読めない。`24 * 60` のような式、`time(12)` のような呼出し、2回以上の代入、JSON の重複キーなど |
+
+書かれた対応だけを調べます。`parameters` に書いていない値、実行中の書き換え、環境変数、単位の違い、ほかの値から計算される値の整合は分かりません。
+
 ## Codex・Claude Code で繰り返し使う
 
 `specgraphify skill` で [SKILL.md](specgraphify/SKILL.md) を表示できます。利用先のルートで、使用するエージェントの行だけ実行します（Bash）。既に同名ファイルがある場合は上書きせずに内容を比較してください。

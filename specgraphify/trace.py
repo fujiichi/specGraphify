@@ -6,6 +6,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from .graph import ID, combine
+from .parameters import check, declared, show
 from .stale import _git, _inside, _linked, _must, _rows, _run, stale
 
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
@@ -83,11 +84,14 @@ class _Source:
             if n.get("file_type") == "code":
                 self.names.setdefault(n.get("source_file"), []).append(_name(n))
 
+    def text(self, path):
+        """The committed text, or None without such a file."""
+        p = _git("show", f"{self.head}:./{path}")
+        return None if p.returncode else p.stdout.decode("utf-8-sig", "replace")
+
     def lines(self, path):
         if path not in self.files:
-            p = _git("show", f"{self.head}:./{path}")
-            text = "" if p.returncode else p.stdout.decode("utf-8-sig", "replace")
-            self.files[path] = text.splitlines()
+            self.files[path] = (self.text(path) or "").splitlines()
         return self.files[path]
 
     def _place(self, node):
@@ -284,6 +288,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
     by_id = {n["id"]: n for n in nodes}
     source, methods = _Source(head, graph["nodes"]), _test_nodes(graph, tests)
     now = {r["id"]: r for r in rows}
+    wanted = {r["id"]: declared(r) for r in rows}
     gaps = {key: set() for key in now}
     general = [
         w for w in warnings if "no refinement" not in w and "no Graphify" not in w
@@ -387,6 +392,33 @@ def trace(requirements, graph, code, tests, items=None, since=None):
             "tests": r["result"],
             "fields": r["fields"],
         }
+    for key, params in wanted.items():
+        states = []
+        for x in params:
+            file = re.split("::|#", x["ref"])[0]
+            state, actual = check(x, source.text(file))
+            states.append(
+                {**x, "expected": show(x["value"]), "state": state, "actual": actual}
+            )
+            if state != "ok":
+                gaps[key].add(f"parameter_{state}")
+            if state == "missing":
+                continue
+            target = f"PARAM:{x['ref']}"
+            if target not in by_id:
+                constant = "::" in x["ref"]
+                add(
+                    {
+                        "id": target,
+                        "label": x["ref"].split("::" if constant else "#")[1],
+                        "file_type": "code",
+                        "node_kind": "parameter",
+                        "source_file": file,
+                    }
+                )
+            connect(key, target, "references", "sets_value", path)
+        if states:
+            by_id[key]["parameters"] = states
     out, owners = {}, {}
     for link in links:
         out.setdefault(link["source"], []).append(link)
@@ -503,8 +535,8 @@ def matrix(graph):
     yield f"`{graph['trace']['revision'][:12]}` から自動で作成。手で編集しないでください。"
     yield "「対応あり」はつながりの存在だけを示し、要求を満たした証明ではありません。"
     yield ""
-    yield "| 要求 | 上位 | 設計 | コード | テスト項目 | 最後の変更 | 欠け |"
-    yield "|---|---|---|---|---|---|---|"
+    yield "| 要求 | 上位 | 設計 | コード | パラメータ | テスト項目 | 最後の変更 | 欠け |"
+    yield "|---|---|---|---|---|---|---|---|"
     out = {}
     for link in graph["links"]:
         out.setdefault(link["source"], []).append(link)
@@ -524,6 +556,16 @@ def matrix(graph):
             file, name = by_id[i].get("source_file"), str(by_id[i]["label"])
             whole = PurePosixPath(str(file)).name == name
             places.append(file if whole else f"{file}::{name.lstrip('.')}")
+        values = []
+        for x in n.get("parameters", []):
+            text = f"{x['ref']} = {x['expected']}"
+            if x["state"] == "mismatch":
+                text += f"（実際は {x['actual']}）"
+            elif x["state"] != "ok":
+                text += (
+                    "（見つからない）" if x["state"] == "missing" else "（読めない）"
+                )
+            values.append(text)
         change = n.get("last_change")
         deferred = row.get("deferred")
         gaps = list(n["trace_gaps"])
@@ -536,6 +578,7 @@ def matrix(graph):
             row["parents"],
             design,
             places,
+            values,
             tested,
             [f"{change['revision'][:7]} {change['tests']}"] if change else [],
             gaps,

@@ -1,0 +1,92 @@
+import unittest
+
+from specgraphify.parameters import check, declared
+
+CODE = "app/rule.py::LIMIT"
+CONF = "config/app.json#/loan/limit"
+
+
+def state(ref, value, text):
+    return check({"ref": ref, "value": value}, text)[0]
+
+
+class ParameterTests(unittest.TestCase):
+    def test_constants(self):
+        for text, value, expected in (
+            ("LIMIT = 5\n", 5, "ok"),
+            ("LIMIT: int = 5\n", 5.0, "ok"),
+            ("LIMIT = -5\n", -5, "ok"),
+            ("LIMIT = (1, 'a')\n", [1, "a"], "ok"),
+            ("LIMIT = 5\n\ndef f():\n    LIMIT = 9\n    return LIMIT\n", 5, "ok"),
+            ("LIMIT = 6\n", 5, "mismatch"),
+            ("LIMIT = '5'\n", 5, "mismatch"),
+            ("LIMIT = True\n", 1, "mismatch"),
+            ("OTHER = 5\n", 5, "missing"),
+            ("def f():\n    LIMIT = 5\n", 5, "missing"),
+            ("# LIMIT = 5\n", 5, "missing"),
+            ("LIMIT = 5 * 60\n", 300, "unreadable"),
+            ("LIMIT = 5\nLIMIT = 5\n", 5, "unreadable"),
+            ("LIMIT = 5\nLIMIT += 1\n", 5, "unreadable"),
+            ("LIMIT = OTHER = 5\n", 5, "unreadable"),
+            ("LIMIT = 5\nif x:\n    LIMIT = 6\n", 5, "unreadable"),
+            ("LIMIT = 5\ndef f():\n    global LIMIT\n    LIMIT = 6\n", 5, "unreadable"),
+            ("LIMIT = 5\nfrom other import *\n", 5, "unreadable"),
+            ("LIMIT = 5\nimport x as LIMIT\n", 5, "unreadable"),
+            ("LIMIT = 5\ndel LIMIT\n", 5, "unreadable"),
+            ("LIMIT = 5\nfor LIMIT in y:\n    pass\n", 5, "unreadable"),
+            ("LIMIT = 5\ndef LIMIT():\n    pass\n", 5, "unreadable"),
+            ("LIMIT = 5\ntry:\n    y\nexcept E as LIMIT:\n    pass\n", 5, "unreadable"),
+            ("LIMIT: int\n", 5, "unreadable"),
+            ("LIMIT = 1e999\n", 5, "unreadable"),
+            ("LIMIT = (\n", 5, "unreadable"),
+            (None, 5, "missing"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(state(CODE, value, text), expected)
+
+    def test_settings(self):
+        for text, value, expected in (
+            ('{"loan": {"limit": 5}}', 5, "ok"),
+            ('{"loan": {"limit": 5.0}}', 5, "ok"),
+            ('{"loan": {"limit": null}}', None, "ok"),
+            ('{"loan": {"limit": {"a": [1]}}}', {"a": [1]}, "ok"),
+            ('{"loan": {"limit": 6}}', 5, "mismatch"),
+            ('{"loan": {"limit": "5"}}', 5, "mismatch"),
+            ('{"loan": {"limit": true}}', 1, "mismatch"),
+            ('{"loan": {"limit": 0}}', None, "mismatch"),
+            ('{"loan": {"limits": 5}}', 5, "missing"),
+            ('{"loan": 5}', 5, "missing"),
+            ('{"loan": {"limit": 5, "limit": 6}}', 5, "unreadable"),
+            ('{"loan": 1, "loan": {"limit": 5}}', 5, "unreadable"),
+            ('{"loan": {"limit": {"a": 1, "a": 1}}}', {"a": 1}, "unreadable"),
+            ('{"loan": {"limit": 5, "x": 1, "x": 2}}', 5, "ok"),
+            ('{"loan": {"limit": 5}, "x": NaN}', 5, "unreadable"),
+            ("{", 5, "unreadable"),
+            (None, 5, "missing"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(state(CONF, value, text), expected)
+
+    def test_pointer_escapes_and_arrays(self):
+        text = '{"a/b": {"m~n": [10, 20]}, "": 1}'
+        self.assertEqual(state("c.json#/a~1b/m~0n/1", 20, text), "ok")
+        self.assertEqual(state("c.json#/a~1b/m~0n/2", 20, text), "missing")
+        self.assertEqual(state("c.json#/a~1b/m~0n/01", 20, text), "missing")
+        self.assertEqual(state("c.json#/", 1, text), "ok")
+
+    def test_invalid_declarations(self):
+        for value in (
+            {},
+            [CODE],
+            [{"ref": CODE}],
+            [{"ref": "app/rule.py", "value": 1}],
+            [{"ref": "app/rule.py::A.b", "value": 1}],
+            [{"ref": "../rule.py::A", "value": 1}],
+            [{"ref": "/rule.py::A", "value": 1}],
+            [{"ref": "app.json#limit", "value": 1}],
+            [{"ref": "app.toml#/limit", "value": 1}],
+            [{"ref": CODE, "value": 1}, {"ref": CODE, "value": 2}],
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                declared({"id": "SRS-1", "parameters": value})
+        self.assertEqual(declared({"id": "SRS-1"}), [])

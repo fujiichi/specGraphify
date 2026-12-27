@@ -44,6 +44,10 @@ Every SRS needs a design heading, code under `--code` and a passing test. Every 
 
 Record the ID of the commit that was checked in `revision`; branches, tags and `HEAD` are rejected because they can move. Tests or modules that fail to load, and design references that no longer match the Graphify graph, are reported as gaps.
 
+## Compare required values with constants and settings
+
+Add `"parameters": [{"ref": "app/storage.py::FREE_DAYS", "value": 30}, {"ref": "config/app.json#/loan/limit", "value": 7}]` to a requirement, and `trace` compares each value with the committed one. A `ref` is a module-level Python constant or a JSON item (JSON Pointer). `parameter_mismatch` means the values differ, `parameter_missing` means the file, constant or item does not exist, and `parameter_unreadable` means the value cannot be read with certainty, for example an expression, a second assignment or a repeated JSON key. Write the value the requirement calls for, not a copy of the code. Only written references are checked: undeclared values, changes at run time, environment variables, units and values derived from others are not.
+
 ## Records and traceability
 
 The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
