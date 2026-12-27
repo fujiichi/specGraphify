@@ -1,0 +1,376 @@
+"""Put test items and their results in the graph, then derive the matrix from it."""
+
+import json
+import re
+from pathlib import Path, PurePosixPath
+
+from .graph import ID, combine
+from .stale import _git, _inside, _linked, _must, _rows, _run, stale
+
+ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
+RESULTS = ("pass", "fail", "skip")
+REFERENCE = re.compile(r"([\w./-]+\.py)::([A-Za-z_]\w*)")
+# An approved deferral explains missing work, never a failure or a broken link.
+DEFERRABLE = {"no_refinement", "no_design", "no_code", "no_test", "not_passed"}
+# Behaviour is tested against SRS; acceptance is anchored to the business requirement.
+TESTED = ("SRS", "BRS")
+
+
+def _load(head, path):
+    text = _must("show", f"{head}:./{path}").decode("utf-8-sig")
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
+def _manual_items(rows):
+    """Validate manual test items; an item without results is planned work."""
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("test items: expected a non-empty array")
+    seen = set()
+    for i, r in enumerate(rows, 1):
+        name = r.get("id") if isinstance(r, dict) else None
+        if not isinstance(name, str) or not ITEM.fullmatch(name) or ID.fullmatch(name):
+            raise ValueError(f"test item {i}: expected an ID such as TC-001")
+        if name in seen:
+            raise ValueError(f"duplicate test item: {name}")
+        seen.add(name)
+        if not isinstance(r.get("text"), str) or not r["text"].strip():
+            raise ValueError(f"{name}: missing text")
+        names = r.get("requirements")
+        if not isinstance(names, list) or not names or len(set(names)) != len(names):
+            raise ValueError(f"{name}: expected unique requirement IDs")
+        results = r.get("results", [])
+        if not isinstance(results, list) or any(
+            not isinstance(x, dict) or x.get("result") not in RESULTS for x in results
+        ):
+            raise ValueError(f"{name}: each result must be one of {', '.join(RESULTS)}")
+        for x in results:
+            for key in ("date", "revision"):
+                if not isinstance(x.get(key), str) or not x[key].strip():
+                    raise ValueError(f"{name}: a result needs {key}")
+    return rows
+
+
+def _under(path, roots):
+    return any(path == r or path.startswith(r + "/") for r in roots)
+
+
+class _Source:
+    """Compare Graphify nodes with the committed files they were extracted from."""
+
+    def __init__(self, head):
+        self.head, self.files = head, {}
+
+    def lines(self, path):
+        if path not in self.files:
+            p = _git("show", f"{self.head}:./{path}")
+            text = "" if p.returncode else p.stdout.decode("utf-8-sig", "replace")
+            self.files[path] = text.splitlines()
+        return self.files[path]
+
+    def _place(self, node):
+        path, place = node.get("source_file"), str(node.get("source_location", ""))
+        if not isinstance(path, str) or not re.fullmatch(r"L[0-9]+", place):
+            return None, 0
+        return path, int(place[1:])
+
+    def has(self, node):
+        path, line = self._place(node)
+        if path is None:
+            return True
+        lines = self.lines(path)
+        name = str(node.get("label", "")).lstrip(".").removesuffix("()")
+        return line <= len(lines) and name in lines[line - 1]
+
+    def broken(self, node):
+        """References such as `app/rule.py::allowed` that no longer resolve."""
+        path, line = self._place(node)
+        if path is None or not path.endswith(".md"):
+            return []
+        lines = self.lines(path)[line - 1 :]
+        level = len(lines[0]) - len(lines[0].lstrip("#")) if lines else 0
+        section = lines[:1]
+        for text in lines[1:]:
+            mark = re.match(r"(#{1,6})\s", text)
+            if mark and len(mark[1]) <= level:
+                break
+            section.append(text)
+        found = []
+        for file, name in REFERENCE.findall("\n".join(section)):
+            here = str(PurePosixPath(path).parent / file)
+            define = re.compile(
+                rf"\s*(?:(?:async\s+)?def|class)\s+{name}\b|{name}\s*[:=]"
+            )
+            if not any(define.match(x) for f in (file, here) for x in self.lines(f)):
+                found.append(f"{file}::{name}")
+        return found
+
+
+def _test_nodes(graph, tests):
+    """Graphify nodes of test methods by (file, class, method)."""
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    found = {}
+    for link in graph["links"]:
+        if link.get("relation") == "method":
+            owner, method = by_id[link["source"]], by_id[link["target"]]
+            path = str(method.get("source_file", ""))
+            if _under(path, [tests]):
+                name = str(method.get("label", "")).lstrip(".").removesuffix("()")
+                found[path, owner.get("label"), name] = method
+    return found
+
+
+def _find_test(nodes, tests, name):
+    *module, owner, method = name.split(".")
+    path = "/".join(module) + ".py"
+    for candidate in (path, f"{tests}/{path}"):
+        if (candidate, owner, method) in nodes:
+            return nodes[candidate, owner, method]
+    return None
+
+
+def trace(requirements, graph, code, tests, items=None, since=None):
+    """Return the graph with test items and results, plus notes."""
+    path, tests = _inside(requirements), _inside(tests)
+    code = [_inside(c) for c in code]
+    head = _must("rev-parse", "--verify", "HEAD").decode().strip()
+    rows = _load(head, path)
+    merged, warnings = combine(rows, graph, path)
+    manual = _manual_items(_load(head, _inside(items))) if items else []
+    current, changed, notes = {}, [], []
+    if _git("rev-parse", "--verify", f"{head}:./{tests}").returncode:
+        notes.append(f"{tests}: no automated tests in the current commit")
+    else:
+        current = _run(tests, code, head)
+        changed, notes = stale(
+            requirements, [Path(c) for c in code], Path(tests), since, current
+        )
+        # Every linked test appears in the matrix, so these notes add nothing.
+        notes = [n for n in notes if "does not pass now" not in n]
+    nodes, links = merged["nodes"], merged["links"]
+    by_id = {n["id"]: n for n in nodes}
+    source, methods = _Source(head), _test_nodes(graph, tests)
+    now = {r["id"]: r for r in rows}
+    gaps = {key: set() for key in now}
+    general = [
+        w for w in warnings if "no refinement" not in w and "no Graphify" not in w
+    ]
+    for w in warnings:
+        if "no refinement" in w:
+            gaps[w.split(":")[0]].add("no_refinement")
+
+    def add(node):
+        if node["id"] in by_id:
+            raise ValueError(f"duplicate graph ID: {node['id']}")
+        by_id[node["id"]] = node
+        nodes.append(node)
+
+    def connect(a, b, relation, file):
+        links.append(
+            {
+                "source": a,
+                "target": b,
+                "relation": relation,
+                "weight": 1.0,
+                "confidence": "EXTRACTED",
+                "source_file": file,
+            }
+        )
+
+    linked = _linked(current)
+    names = {}
+    for key, found in linked.items():
+        for name in found:
+            names.setdefault(name, []).append(key)
+    for name in sorted(names):
+        result, doc = current[name]
+        key, method = f"TEST:{name}", _find_test(methods, tests, name)
+        file = method["source_file"] if method else tests
+        add(
+            {
+                "id": key,
+                "label": " ".join(doc.split()) or name.split(".")[-1],
+                "file_type": "document",
+                "node_kind": "test_item",
+                "source_file": file,
+                "test_kind": "automated",
+                "result": result,
+                "revision": head,
+                "in_graph": method is not None and source.has(method),
+            }
+        )
+        if method:
+            connect(key, method["id"], "implemented_by", file)
+        for r in sorted(names[name]):
+            if r in now:
+                connect(r, key, "verified_by", file)
+            else:
+                general.append(f"{name}: unknown requirement {r}")
+    for item in manual:
+        last = item.get("results", [])[-1:]
+        file, checked = _inside(items), {}
+        if last:
+            rev = last[0]["revision"]
+            if _git("rev-parse", "--verify", f"{rev}^{{commit}}").returncode:
+                raise ValueError(f"{item['id']}: unknown revision {rev}")
+            checked = _rows(rev, path)
+        add(
+            {
+                "id": item["id"],
+                "label": f"{item['id']} {item['text']}",
+                "file_type": "document",
+                "node_kind": "test_item",
+                "source_file": file,
+                "test_kind": "manual",
+                "result": last[0]["result"] if last else "planned",
+                "revision": last[0]["revision"] if last else None,
+                "test_item": item,
+            }
+        )
+        for r in item["requirements"]:
+            if r not in now:
+                general.append(f"{item['id']}: unknown requirement {r}")
+                continue
+            old = checked.get(r, {})
+            same = all(old.get(f) == now[r][f] for f in ("text", "check"))
+            connect(r, item["id"], "verified_by", file)
+            links[-1]["outdated"] = bool(last) and not same
+    for r in changed:
+        by_id[r["id"]]["last_change"] = {
+            "revision": r["commit"],
+            "tests": r["result"],
+            "fields": r["fields"],
+        }
+    out = {}
+    for link in links:
+        out.setdefault(link["source"], []).append(link)
+    for key, row in now.items():
+        found, level = gaps[key], key.split("-")[0]
+        design, targets, tested = [], [], []
+        for link in out.get(key, []):
+            node = by_id[link["target"]]
+            if link["relation"] == "traces_to":
+                design.append(node)
+            elif link["relation"] == "verified_by":
+                tested.append((node, link))
+        for node in design:
+            reached = [
+                by_id[x["target"]]
+                for x in out.get(node["id"], [])
+                if x["relation"] != "contains"
+            ]
+            for n in [node, *reached]:
+                file = str(n.get("source_file", ""))
+                if (
+                    n.get("file_type") == "code"
+                    and _under(file, code)
+                    and not _under(file, [tests])
+                    and n not in targets
+                ):
+                    targets.append(n)
+        if any(source.broken(n) for n in design):
+            found.add("broken_reference")
+        if level == "SRS":
+            if not design:
+                found.add("no_design")
+            elif not targets:
+                found.add("no_code")
+        if not all(source.has(n) for n in design + targets) or any(
+            n.get("in_graph") is False for n, _ in tested
+        ):
+            found.add("graph_outdated")
+        valid = [
+            n for n, x in tested if n["result"] == "pass" and not x.get("outdated")
+        ]
+        if any(n["result"] in ("fail", "error") for n, _ in tested):
+            found.add("test_failed")
+        elif not valid and any(x.get("outdated") for _, x in tested):
+            found.add("recheck")
+        elif not valid and tested:
+            found.add("not_passed")
+        elif not tested and level in TESTED:
+            found.add("no_test")
+        change = by_id[key].get("last_change", {}).get("tests")
+        confirmed = any(n["test_kind"] == "manual" for n in valid)
+        if change in ("not_noticed", "unclear") and not confirmed:
+            found.add(f"change_{change}")
+        if "deferred" in row:
+            d = row["deferred"]
+            found -= DEFERRABLE
+            if not isinstance(d, dict) or any(
+                not isinstance(d.get(k), str) or not d[k].strip()
+                for k in ("reason", "approval")
+            ):
+                found.add("deferral_incomplete")
+        by_id[key]["trace_code"] = [n["id"] for n in targets]
+        by_id[key]["trace_gaps"] = sorted(found)
+    merged["trace"] = {"revision": head, "general_gaps": general}
+    return merged, notes
+
+
+def gaps_of(graph):
+    """List every gap recorded in the graph."""
+    found = [
+        f"{n['id']}: {gap}" for n in graph["nodes"] for gap in n.get("trace_gaps", [])
+    ]
+    return found + graph["trace"]["general_gaps"]
+
+
+def matrix(graph):
+    """Render the matrix from the graph alone; nothing here is written by hand."""
+    by_id = {n["id"]: n for n in graph["nodes"]}
+
+    def cell(parts):
+        text = "<br>".join(" ".join(str(p).split()).replace("|", "\\|") for p in parts)
+        return text or "-"
+
+    yield "# 要求の対応表"
+    yield ""
+    yield f"`{graph['trace']['revision'][:12]}` から自動で作成。手で編集しないでください。"
+    yield "「対応あり」はつながりの存在だけを示し、要求を満たした証明ではありません。"
+    yield ""
+    yield "| 要求 | 上位 | 設計 | コード | テスト項目 | 最後の変更 | 欠け |"
+    yield "|---|---|---|---|---|---|---|"
+    out = {}
+    for link in graph["links"]:
+        out.setdefault(link["source"], []).append(link)
+    for n in graph["nodes"]:
+        if n.get("node_kind") != "requirement":
+            continue
+        row, design, tested = n["requirement"], [], []
+        for link in out.get(n["id"], []):
+            other = by_id[link["target"]]
+            if link["relation"] == "traces_to":
+                design.append(other.get("label", other["id"]))
+            elif link["relation"] == "verified_by":
+                state = "要再確認" if link.get("outdated") else other["result"]
+                tested.append(f"[{state}] {other['label']}")
+        places = [
+            f"{by_id[i].get('source_file')}::{str(by_id[i]['label']).lstrip('.')}"
+            for i in n["trace_code"]
+        ]
+        change = n.get("last_change")
+        deferred = row.get("deferred")
+        gaps = list(n["trace_gaps"])
+        if isinstance(deferred, dict):
+            gaps.append(
+                f"延期: {deferred.get('reason')}（承認: {deferred.get('approval')}）"
+            )
+        cells = (
+            [n["label"]],
+            row["parents"],
+            design,
+            places,
+            tested,
+            [f"{change['revision'][:7]} {change['tests']}"] if change else [],
+            gaps,
+        )
+        yield "| " + " | ".join(cell(c) for c in cells) + " |"
+    if graph["trace"]["general_gaps"]:
+        yield ""
+        yield "## そのほかの欠け"
+        yield ""
+        for g in graph["trace"]["general_gaps"]:
+            yield f"- {g}"

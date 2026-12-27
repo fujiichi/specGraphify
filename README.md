@@ -78,7 +78,7 @@ graphify path "関数名()" "BRS-001" --graph specgraphify-out/graph.json --undi
 
 ### 5. 確認の記録を残す
 
-経路がつながっていても、試験がすべて成功していても、今の要求を確かめたことにはなりません。条件を変えた後に古い試験だけが成功する場合もあります。公開前に人や AI が見直せるように、次を残してください。specGraphify はこの記録を読み取らず、確認済みかどうかも判定しません。
+経路がつながっていても、試験がすべて成功していても、今の要求を確かめたことにはなりません。条件を変えた後に古い試験だけが成功する場合もあります。公開前に人や AI が見直せるように、次を残してください。specGraphify は普通のメモを読み取らず、確認済みかどうかも判定しません。人の確認も対応表に載せる場合は、7の形式で書きます。
 
 - **自動試験**：試験名か説明に要求 ID を入れます（例 `test_srs_001_limit`）。条件を変えたら、新しい条件の試験を加えます。
 - **人や現場での確認**：普通のメモに、日付、対象の版（コミットやタグ）、要求 ID、試した値、結果を書きます。
@@ -108,6 +108,46 @@ specgraphify stale --code app --tests tests --since v1.0
 - 試験は Python の `unittest` だけに対応し、名前か説明（docstring）の要求 ID で対応付けます。`test_srs_001_limit` は `SRS-001` と対応し、`SRS-1` とは対応しません。
 - 試験は一時フォルダの写しで実行し、リポジトリのファイルは書き換えません。ただし、**今と過去のコードを実際に動かす**ので、信頼できるリポジトリだけで使ってください。写しの直下から `import` できる構成が必要です。
 - `not_noticed` か `unclear` があれば 1、なければ 0、入力エラーでは 2 を返します。`no_test` だけなら 0 です。
+
+### 7. テスト項目もグラフに入れ、対応表を作る（開発版）
+
+対応表（RTM）を手で書かず、要求、設計書、コード、試験から毎回作ります。テスト項目と結果はグラフのノードになり、対応表はそのグラフだけから出力します。
+
+```sh
+graphify update . --no-cluster
+specgraphify trace --code app --items test-items.json
+graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.json --undirected
+```
+
+`specgraphify-out/graph.json` と、人が読む `specgraphify-out/rtm.md` ができます。どちらも生成物なので、`graphify-out/` と合わせて `.gitignore` に入れ、手で編集しないでください。
+
+- **自動試験**：その場で実行し、名前か説明に書かれた要求 ID と `verified_by` で結びます。対応付けと実行の条件は `stale` と同じです。
+- **人が行う試験**：`--items` の JSON に書きます。`results` は古い順に追加し、最後の結果を使います。まだ実施していなければ `results` を省きます。`revision` は確認したコミットかタグです。
+
+```json
+[{"id": "TC-001", "text": "係が4件目の申請を断れるか操作して確かめる",
+  "requirements": ["BRS-001"],
+  "results": [{"date": "2026-01-10", "revision": "v1.0", "result": "pass"}]}]
+```
+
+今回作らない要求には、要求 JSON に `"deferred": {"reason": "理由", "approval": "承認の記録"}` を書きます。未着手の欠けは表示されなくなりますが、試験の失敗や参照切れは表示します。
+
+| 欠け | 意味 |
+|---|---|
+| `no_refinement` | 下位の要求がない |
+| `no_design`、`no_code` | SRS に設計の見出しがない、または設計から `--code` のコードに届かない |
+| `broken_reference` | 設計書の `パス::関数名` が実在しない |
+| `no_test` | SRS に試験がない、または BRS に受入の項目がない |
+| `not_passed`、`test_failed` | 成功した結果がない、または失敗している |
+| `recheck` | 人が確認した後に `text` か `check` が変わった |
+| `change_not_noticed`、`change_unclear` | `stale` の `not_noticed`、`unclear`。今の文で人が確認していれば出ない |
+| `deferral_incomplete` | 延期の理由か承認の記録がない |
+| `graph_outdated` | Graphify のグラフがコミット済みの内容と合わない |
+
+- 欠けがあれば 1、なければ 0、入力エラーでは 2 を返します。
+- 欠けがないことは、つながりがそろっていることだけを示します。試験の内容が十分か、人の確認や承認の記録が事実かは判定しません。
+- 人が確認した後にコードだけが変わっても `recheck` は出ません。確認した版は `revision` で分かります。
+- Git にコミットした内容だけを調べます。`stale` と同じく今と過去のコードを実行するので、信頼できるリポジトリだけで使ってください。
 
 ## Codex・Claude Code で繰り返し使う
 
@@ -140,6 +180,7 @@ CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/
 | rationale | 任意。判断の理由を表す空でない文字列 |
 | assumption | 任意。前提を表す空でない文字列 |
 | status | 任意。`open`（未決）または `confirmed`（人が確認済み） |
+| deferred | 任意。`trace` で使う延期の記録。`reason` と `approval` を持つオブジェクト |
 
 出所と確認状態は独立しています。AI が導出した要求を人が確認した場合は `origin` を `derived` のままにし、`status` を `confirmed` にできます。確認の根拠は `source` に残します。未記入は確認済みを意味しません。これらの任意項目が表の形式に合わない場合、CLI は `note:` を標準エラー出力に出します。v0.1 で同名のキーを独自に使っていたファイルもそのまま処理でき、終了コードは変わりません。値はグラフの各要求ノードの `requirement` にそのまま保持します。承認や内容の正否は判定しません。
 

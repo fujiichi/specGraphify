@@ -24,11 +24,23 @@ The comparison matches exact IDs and separates additions, removal candidates, fi
 
 ## Keep a record of checks
 
-A connected path, or a test suite that passes, does not show that the current requirement was checked. Old tests can still pass after a condition changes. Put the requirement ID in test names or descriptions, and add a test when a condition changes. For manual and field checks, note the date, the version (commit or tag), the requirement ID, the values tried and the result. Keep the requirements JSON and these notes in Git, so the wording at the time of each check can be recovered. specGraphify does not read these notes or decide whether a requirement is confirmed.
+A connected path, or a test suite that passes, does not show that the current requirement was checked. Old tests can still pass after a condition changes. Put the requirement ID in test names or descriptions, and add a test when a condition changes. For manual and field checks, note the date, the version (commit or tag), the requirement ID, the values tried and the result. Keep the requirements JSON and these notes in Git, so the wording at the time of each check can be recovered. specGraphify does not read free-form notes or decide whether a requirement is confirmed.
 
 ## Check that tests noticed a requirement change (development version)
 
 `specgraphify stale --code app` runs today's `unittest` tests against the code from just before each requirement last changed. Tests are matched by the requirement ID in their name or docstring. `not_noticed` means every matching test also passes on the old code, so compare the two wordings and add a test if the condition changed. `unclear` means the tests could not finish on the old code, and `no_test` means no passing test names the ID. `noticed` does not mean the requirement is verified, and unchanged requirements are not checked. Only committed files are used; change a requirement and its code in the same commit. The command runs current and past code in a temporary copy, so use it only on repositories you trust. It exits with 1 for `not_noticed` or `unclear`, 2 for input errors, and 0 otherwise.
+
+## Put test items in the graph and generate the matrix (development version)
+
+`specgraphify trace --code app --items test-items.json` writes `specgraphify-out/graph.json` and a readable `specgraphify-out/rtm.md`. Run `graphify update . --no-cluster` first, ignore both output directories in Git, and never edit the matrix by hand. Automated tests are run and become graph nodes linked from requirements by `verified_by`, under the same conditions as `stale`. Manual test items come from the optional JSON file, oldest result first:
+
+```json
+[{"id": "TC-001", "text": "Staff can refuse a fourth request",
+  "requirements": ["BRS-001"],
+  "results": [{"date": "2026-01-10", "revision": "v1.0", "result": "pass"}]}]
+```
+
+Every SRS needs a design heading, code under `--code` and a passing test. Every BRS needs a passing test item. The command also reports broken `path.py::name` references in the design, requirements changed since a manual check (`recheck`), changes no test noticed and an outdated Graphify graph. To postpone a requirement, add `"deferred": {"reason": "...", "approval": "..."}` to it; failures and broken links are still reported. The exit code is 1 when there are gaps, 0 when there are none and 2 for input errors. No gaps means that the links exist. It does not show that the tests are sufficient or that manual results and approvals are true. A code change after a manual check is not reported.
 
 ## Records and traceability
 

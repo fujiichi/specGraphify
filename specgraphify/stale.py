@@ -150,7 +150,16 @@ def _last_changes(path, head, since):
     return found
 
 
-def stale(requirements, code, tests, since=None):
+def _linked(current):
+    """Requirement IDs mentioned by each test name or docstring."""
+    linked = {}
+    for name, (_, doc) in current.items():
+        for level, number in MENTION.findall(name.split(".")[-1] + " " + doc):
+            linked.setdefault(f"{LEVELS[level.lower()]}-{number}", set()).add(name)
+    return linked
+
+
+def stale(requirements, code, tests, since=None, current=None):
     """Return one record per changed requirement, plus notes."""
     path, tests = _inside(requirements), _inside(tests)
     code = [_inside(c) for c in code]
@@ -173,13 +182,10 @@ def stale(requirements, code, tests, since=None):
     changes = _last_changes(path, head, since)
     if not changes:
         return [], notes
-    current = _run(tests, code, head)
+    current = current or _run(tests, code, head)
     if not current:
         raise ValueError(f"{tests}: no unittest results in the current commit")
-    linked = {}
-    for name, (outcome, doc) in current.items():
-        for level, number in MENTION.findall(name.split(".")[-1] + " " + doc):
-            linked.setdefault(f"{LEVELS[level.lower()]}-{number}", set()).add(name)
+    linked = _linked(current)
     records, runs = [], {}
     for key in sorted(changes, key=lambda k: (k.split("-")[0], int(k.split("-")[1]))):
         change, names = changes[key], sorted(linked.get(key, ()))

@@ -11,6 +11,7 @@ from pathlib import Path
 from .diff import compare, format_diff
 from .graph import combine, notes, validate
 from .stale import format_stale, stale
+from .trace import gaps_of, matrix, trace
 
 
 def finite(text):
@@ -82,6 +83,20 @@ def main(argv=None):
         help="unittest directory (default: tests)",
     )
     old.add_argument("--since", help="check only changes after this Git revision")
+    tr = sub.add_parser(
+        "trace", help="add test items to the graph and write a traceability matrix"
+    )
+    tr.add_argument(
+        "requirements", nargs="?", type=Path, default=Path("requirements.json")
+    )
+    tr.add_argument("--code", type=Path, action="append", required=True)
+    tr.add_argument("--tests", type=Path, default=Path("tests"))
+    tr.add_argument("--items", type=Path, help="manual test items JSON")
+    tr.add_argument("--since", help="check only changes after this Git revision")
+    tr.add_argument("--graph", type=Path, default=Path("graphify-out/graph.json"))
+    tr.add_argument(
+        "-o", "--output", type=Path, default=Path("specgraphify-out"), help="directory"
+    )
     for cmd, desc in [
         ("check", "validate requirements"),
         ("build", "write a Graphify-compatible graph"),
@@ -137,6 +152,22 @@ def main(argv=None):
             print("\n".join(format_stale(records)))
             gaps = []
             missed = any(r["result"] in ("not_noticed", "unclear") for r in records)
+        elif a.command == "trace":
+            dest = a.output / "graph.json"
+            if dest.resolve() == a.graph.resolve():
+                raise ValueError("output must differ from the Graphify graph")
+            graph, hints = trace(
+                a.requirements, read(a.graph), a.code, a.tests, a.items, a.since
+            )
+            a.output.mkdir(parents=True, exist_ok=True)
+            dest.write_text(
+                json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+            table = a.output / "rtm.md"
+            table.write_text("\n".join(matrix(graph)) + "\n", encoding="utf-8")
+            gaps = gaps_of(graph)
+            print(f"{table}  gaps={len(gaps)}")
         elif a.command == "check":
             rows = read(a.requirements)
             gaps = validate(rows)
