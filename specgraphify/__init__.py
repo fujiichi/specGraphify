@@ -42,6 +42,16 @@ def use_utf8_when_redirected():
             stream.reconfigure(encoding="utf-8")
 
 
+def _separate(outputs, inputs):
+    """Refuse to write over an input, also when it has another name."""
+    for out in outputs:
+        for src in filter(None, inputs):
+            if out.resolve() == src.resolve() or (
+                out.exists() and src.exists() and out.samefile(src)
+            ):
+                raise ValueError(f"output must differ from the input {src}")
+
+
 def main(argv=None):
     use_utf8_when_redirected()
     p = argparse.ArgumentParser(prog="specgraphify", description=__doc__)
@@ -148,14 +158,12 @@ def main(argv=None):
             else:
                 print("\n".join(format_diff(report)))
         elif a.command == "stale":
-            records, hints = stale(a.requirements, a.code, a.tests, a.since)
+            records, hints, gaps = stale(a.requirements, a.code, a.tests, a.since)
             print("\n".join(format_stale(records)))
-            gaps = []
             missed = any(r["result"] in ("not_noticed", "unclear") for r in records)
         elif a.command == "trace":
-            dest = a.output / "graph.json"
-            if dest.resolve() == a.graph.resolve():
-                raise ValueError("output must differ from the Graphify graph")
+            dest, table = a.output / "graph.json", a.output / "rtm.md"
+            _separate([dest, table], [a.requirements, a.items, a.graph])
             graph, hints = trace(
                 a.requirements, read(a.graph), a.code, a.tests, a.items, a.since
             )
@@ -164,7 +172,6 @@ def main(argv=None):
                 json.dumps(graph, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
                 encoding="utf-8",
             )
-            table = a.output / "rtm.md"
             table.write_text("\n".join(matrix(graph)) + "\n", encoding="utf-8")
             gaps = gaps_of(graph)
             print(f"{table}  gaps={len(gaps)}")
@@ -181,12 +188,7 @@ def main(argv=None):
             merged, gaps = combine(rows, graph, a.requirements.name)
             hints = notes(rows)
             dest = a.output
-            for src in [a.requirements, a.graph]:
-                if src and (
-                    src.resolve() == dest.resolve()
-                    or (dest.exists() and dest.samefile(src))
-                ):
-                    raise ValueError("output must differ from both inputs")
+            _separate([dest], [a.requirements, a.graph])
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(
                 json.dumps(merged, ensure_ascii=False, indent=2, allow_nan=False)

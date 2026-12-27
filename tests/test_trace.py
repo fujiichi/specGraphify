@@ -97,7 +97,7 @@ class TraceTests(unittest.TestCase):
 
     def commit(self):
         self.git("add", "-A", ":!g.json", ":!out")
-        self.git("commit", "-qm", "x")
+        self.git("commit", "-qm", "x", "--allow-empty")
         return self.git("rev-parse", "HEAD")
 
     def run_trace(self, *extra):
@@ -187,17 +187,125 @@ class TraceTests(unittest.TestCase):
         made["nodes"].append(
             {**node, "source_file": "app/ui.js", "source_location": "L1"}
         )
+        made["links"].append({"source": "d", "target": "j", "relation": "references"})
         for name, gaps in (
             ("app/ui.js::draw", set()),
-            ("app/ui.js::gone", {"SRS-1: broken_reference"}),
-            ("app/ui.css::board", set()),
-            ("app/none.js::draw", {"SRS-1: broken_reference"}),
+            ("app/ui.js::gone", {"SRS-1: broken_reference", "SRS-1: graph_outdated"}),
+            ("app/ui.css::board", {"SRS-1: graph_outdated"}),
+            (
+                "app/none.js::draw",
+                {"SRS-1: broken_reference", "SRS-1: graph_outdated"},
+            ),
         ):
             both = f"`app/rule.py::allowed` and `{name}`"
             self.write("DESIGN.md", DESIGN.replace("`app/rule.py::allowed`", both))
             self.commit()
             with self.subTest(name), patch(f"{__name__}.graph", return_value=made):
                 self.assertEqual(self.run_trace()[1], gaps)
+
+    def test_design_reference_changed_without_a_new_graph(self):
+        self.write("app/rule.py", CODE + "\n\ndef revised(n):\n    return n < 9\n")
+        self.write("app/other.py", CODE)
+        self.commit()
+        self.assertEqual(self.run_trace(), (0, set()))
+        made = graph()
+        node = {"file_type": "code", "source_file": "app/rule.py"}
+        made["nodes"].append(
+            {**node, "id": "r", "label": "revised()", "source_location": "L8"}
+        )
+        both = "`app/rule.py::allowed` and `app/rule.py::revised`"
+        for text, old in (
+            ("`app/rule.py::revised`", graph()),
+            ("`app/rule.py::revised`", made),
+            (both, graph()),
+            (both, made),
+            ("`app/other.py::allowed`", made),
+        ):
+            self.write("DESIGN.md", DESIGN.replace("`app/rule.py::allowed`", text))
+            self.commit()
+            with self.subTest(text), patch(f"{__name__}.graph", return_value=old):
+                self.assertEqual(self.run_trace()[1], {"SRS-1: graph_outdated"})
+                table = Path("out/rtm.md").read_text(encoding="utf-8")
+                self.assertEqual("::allowed()" in table, text == both)
+        self.write("DESIGN.md", DESIGN.replace("::allowed", "::revised"))
+        self.commit()
+        made["links"][0]["target"] = "r"
+        with patch(f"{__name__}.graph", return_value=made):
+            self.assertEqual(self.run_trace(), (0, set()))
+
+    def test_same_method_name_in_another_class(self):
+        code = "class A:\n    def go(self): ...\n\n\nclass B:\n    def go(self): ...\n"
+        self.write("app/rule.py", CODE + "\n\n" + code)
+        made = graph()
+        for key, label, line in (
+            ("A", "A", 8),
+            ("Ag", ".go()", 9),
+            ("B", "B", 12),
+            ("Bg", ".go()", 13),
+        ):
+            node = {"id": key, "label": label, "file_type": "code"}
+            place = {"source_file": "app/rule.py", "source_location": f"L{line}"}
+            made["nodes"].append({**node, **place})
+        for a in "AB":
+            made["links"].append({"source": a, "target": a + "g", "relation": "method"})
+        made["links"][0].update(target="Ag", source_location="L5")
+        for name, gaps in (("A", set()), ("B", {"SRS-1: graph_outdated"})):
+            self.write("DESIGN.md", DESIGN.replace("::allowed", f"::{name}::go"))
+            self.commit()
+            with self.subTest(name), patch(f"{__name__}.graph", return_value=made):
+                self.assertEqual(self.run_trace()[1], gaps)
+
+    def test_constant_and_code_block_are_not_outdated(self):
+        more = "`app/rule.py::allowed` and `app/rule.py::LIMIT`"
+        block = "\n```sh\n# app/rule.py::gone\n```\n"
+        self.write("DESIGN.md", DESIGN.replace("`app/rule.py::allowed`", more) + block)
+        self.commit()
+        self.assertEqual(self.run_trace(), (0, set()))
+
+    def test_run_problems_are_gaps(self):
+        head = "import unittest\n\n\nclass OtherTest(unittest.TestCase):\n"
+        setup = "    @classmethod\n    def setUpClass(cls):\n        raise OSError\n\n"
+        body = "    def test_other(self):\n        "
+        name = "test_other.OtherTest.test_other"
+        for text, gap in (
+            ("import nowhere\n", "tests: could not load test_other"),
+            (
+                head + setup + body + "pass\n",
+                "tests: setUpClass (test_other.OtherTest) failed",
+            ),
+            (head + body + "self.fail()\n", f"{name}: test_failed (no requirement ID)"),
+            ("import os\n\nos._exit(0)\n", "tests: the test run did not finish"),
+        ):
+            with self.subTest(gap):
+                self.write("tests/test_other.py", text)
+                self.commit()
+                code, gaps = self.run_trace()
+                self.assertEqual(code, 1)
+                self.assertIn(gap, gaps)
+                if "did not finish" not in gap:
+                    self.assertEqual(gaps, {gap})
+
+    def test_output_never_replaces_an_input(self):
+        Path("out").mkdir()
+        same = Path("requirements.json").read_text(encoding="utf-8")
+        for name in ("graph.json", "rtm.md"):
+            for link in (False, True):
+                with self.subTest(name=name, link=link):
+                    source = Path("out", name)
+                    source.unlink(missing_ok=True)
+                    given = Path("reqs.json" if link else source)
+                    given.write_text(same, encoding="utf-8")
+                    if link:
+                        os.link(given, source)
+                    self.git("add", "-f", str(given))
+                    self.git("commit", "-qm", "x", "--allow-empty")
+                    with self.assertRaises(SystemExit) as caught:
+                        self.run_trace(str(given))
+                    self.assertEqual(caught.exception.code, 2)
+                    self.assertEqual(source.read_text(encoding="utf-8"), same)
+                    other = "rtm.md" if name == "graph.json" else "graph.json"
+                    self.assertFalse(Path("out", other).exists())
+                    source.unlink()
 
     def test_broken_design_reference_and_outdated_graph(self):
         self.write("app/rule.py", CODE + "\n\ndef other():\n    pass\n")
@@ -242,10 +350,34 @@ class TraceTests(unittest.TestCase):
         self.commit()
         self.assertEqual(self.run_trace(), (0, set()))
 
+    def test_other_item_does_not_replace_a_recheck(self):
+        changed = rows()
+        changed[0]["text"] = "new goal"
+        self.write("requirements.json", json.dumps(changed))
+        now = self.commit()
+        item = {"text": "try it", "requirements": ["BRS-1"]}
+        new = {**self.result, "revision": now}
+        both = [
+            {**item, "id": "TC-001", "results": [self.result]},
+            {**item, "id": "TC-002", "results": [new]},
+        ]
+        self.write("items.json", json.dumps(both))
+        self.commit()
+        self.assertEqual(self.run_trace(), (1, {"BRS-1: recheck"}))
+        both[0]["results"].append(new)
+        self.write("items.json", json.dumps(both))
+        self.commit()
+        self.assertEqual(self.run_trace(), (0, set()))
+
     def test_invalid_items(self):
+        self.git("tag", "v1")
+        self.git("branch", "abcdef1")
         for results, name in (
             ([{**self.result, "result": "ok"}], "TC-001"),
             ([{**self.result, "revision": "nope"}], "TC-001"),
+            ([{**self.result, "revision": "HEAD"}], "TC-001"),
+            ([{**self.result, "revision": "v1"}], "TC-001"),
+            ([{**self.result, "revision": "abcdef1"}], "TC-001"),
             ([{"result": "pass"}], "TC-001"),
             ([], "SRS-1"),
         ):

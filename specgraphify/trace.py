@@ -1,6 +1,7 @@
 """Put test items and their results in the graph, then derive the matrix from it."""
 
 import json
+import posixpath
 import re
 from pathlib import Path, PurePosixPath
 
@@ -9,7 +10,11 @@ from .stale import _git, _inside, _linked, _must, _rows, _run, stale
 
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 RESULTS = ("pass", "fail", "skip")
-REFERENCE = re.compile(r"([\w./-]+\.[A-Za-z]\w*)::([A-Za-z_]\w*)")
+REFERENCE = re.compile(
+    r"([\w./-]+\.[A-Za-z]\w*)::([A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*)"
+)
+COMMIT = re.compile(r"[0-9a-f]{7,64}")
+FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
 FILE = re.compile(r"`([\w./-]+\.[A-Za-z]\w*)`")
 # An approved deferral explains missing work, never a failure or a broken link.
 DEFERRABLE = {"no_refinement", "no_design", "no_code", "no_test", "not_passed"}
@@ -54,6 +59,17 @@ def _manual_items(rows):
     return rows
 
 
+def _name(node):
+    return str(node.get("label", "")).lstrip(".").removesuffix("()")
+
+
+def _cites(cited, folder, file):
+    """Whether a path in a design file means the given file, as Graphify reads it."""
+    if posixpath.normpath(str(folder / cited)) == file:
+        return True
+    return not cited.startswith(".") and (file == cited or file.endswith("/" + cited))
+
+
 def _under(path, roots):
     return any(path == r or path.startswith(r + "/") for r in roots)
 
@@ -65,8 +81,7 @@ class _Source:
         self.head, self.files, self.names = head, {}, {}
         for n in nodes:
             if n.get("file_type") == "code":
-                label = str(n.get("label", "")).lstrip(".").removesuffix("()")
-                self.names.setdefault(n.get("source_file"), set()).add(label)
+                self.names.setdefault(n.get("source_file"), []).append(_name(n))
 
     def lines(self, path):
         if path not in self.files:
@@ -86,20 +101,33 @@ class _Source:
         if path is None:
             return True
         lines = self.lines(path)
-        name = str(node.get("label", "")).lstrip(".").removesuffix("()")
-        return line <= len(lines) and name in lines[line - 1]
+        return line <= len(lines) and _name(node) in lines[line - 1]
 
-    def _section(self, node):
-        """The design section under a heading node, with the folder it is in."""
+    def _section(self, node, own=False):
+        """A design section without code blocks, with the folder it is in.
+
+        With own, stop at the first heading below it.
+        """
         path, line = self._place(node)
         if path is None or not path.endswith(".md"):
             return "", PurePosixPath()
         lines = self.lines(path)[line - 1 :]
         level = len(lines[0]) - len(lines[0].lstrip("#")) if lines else 0
-        section = lines[:1]
+        section, fence = lines[:1], None
         for text in lines[1:]:
-            mark = re.match(r"(#{1,6})\s", text)
-            if mark and len(mark[1]) <= level:
+            mark, edge = re.match(r"(#{1,6})\s", text), FENCE.match(text)
+            if fence:
+                if (
+                    edge
+                    and edge[1].startswith(fence)
+                    and not text[edge.end() :].strip()
+                ):
+                    fence = None
+                continue
+            if edge:
+                fence = edge[1]
+                continue
+            if mark and (own or len(mark[1]) <= level):
                 break
             section.append(text)
         return "\n".join(section), PurePosixPath(path).parent
@@ -108,14 +136,67 @@ class _Source:
         """References such as `app/rule.py::allowed` that no longer resolve."""
         text, folder = self._section(node)
         found = []
-        for file, name in REFERENCE.findall(text):
-            if not any(self._defines(f, name) for f in (file, str(folder / file))):
-                found.append(f"{file}::{name}")
+        for file, chain in REFERENCE.findall(text):
+            files = file, str(folder / file)
+            names = re.split(r"::|\.", chain)
+            if not any(
+                all(self._defines(f, n, i > 0) for i, n in enumerate(names))
+                for f in files
+            ):
+                found.append(f"{file}::{chain}")
         # A bare name may be an output or an example, so only full paths can be broken.
         for file in FILE.findall(text):
             if _under(file, code) and not self.exists(file):
                 found.append(file)
         return found
+
+    def old_link(self, node, link, target, owners):
+        """Whether the design no longer mentions the target of a Graphify link."""
+        text, folder = self._section(node)
+        if not text:
+            return False
+        path, line = self._place({**link, "source_file": node["source_file"]})
+        if path:
+            lines = self.lines(path)
+            text = lines[line - 1] if line <= len(lines) else ""
+        name, file = _name(target), str(target.get("source_file", ""))
+        cited = [
+            (f, re.split(r"::|\.", chain))
+            for f, chain in REFERENCE.findall(text)
+            if re.split(r"::|\.", chain)[-1] == name
+        ]
+        if cited:
+            return not any(
+                _cites(f, folder, file) and (len(c) == 1 or c[-2] in owners)
+                for f, c in cited
+            )
+        return not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)
+
+    def unlinked(self, node, targets, code):
+        """Whether the design names a function that Graphify should have linked."""
+        text, folder = self._section(node, own=True)
+        for cited, chain in REFERENCE.findall(text):
+            names = re.split(r"::|\.", chain)
+            name, indent = names[-1], r"\s*" if len(names) > 1 else ""
+            files = [
+                f
+                for f in dict.fromkeys((str(folder / cited), cited))
+                if _under(f, code) and self._defines(f, name, len(names) > 1)
+            ]
+            if not files or any(
+                _name(t) == name and _cites(cited, folder, str(t.get("source_file")))
+                for t in targets
+            ):
+                continue
+            known = self.names.get(files[0], []).count(name)
+            # Graphify skips constants and ambiguous names, so expect neither.
+            define = rf"{indent}(?:(?:async\s+)?def|class)\s+{name}\b"
+            new = files[0].endswith(".py") and any(
+                re.match(define, x) for x in self.lines(files[0])
+            )
+            if known == 1 or (not known and new):
+                return True
+        return False
 
     def exists(self, path):
         return _git("cat-file", "-e", f"{self.head}:./{path}").returncode == 0
@@ -130,10 +211,14 @@ class _Source:
                     found.append(path)
         return found
 
-    def _defines(self, file, name):
+    def _defines(self, file, name, nested=False):
         lines = self.lines(file)
         if file.endswith(".py"):
-            define = rf"\s*(?:(?:async\s+)?def|class)\s+{name}\b|{name}\s*[:=]"
+            member = r"\s*(?:self\.)?" if nested else ""
+            define = (
+                rf"\s*(?:(?:async\s+)?def|class)\s+{name}\b"
+                rf"|{member}{name}\s*[:=]"
+            )
             return any(re.match(define, x) for x in lines)
         # Other languages: trust the names Graphify extracted. Without any, a mention
         # in the file is all that can be checked.
@@ -151,8 +236,7 @@ def _test_nodes(graph, tests):
             owner, method = by_id[link["source"]], by_id[link["target"]]
             path = str(method.get("source_file", ""))
             if _under(path, [tests]):
-                name = str(method.get("label", "")).lstrip(".").removesuffix("()")
-                found[path, owner.get("label"), name] = method
+                found[path, owner.get("label"), _name(method)] = method
     return found
 
 
@@ -165,6 +249,19 @@ def _find_test(nodes, tests, name):
     return None
 
 
+def _commit(name, revision):
+    """The full commit ID; a branch, tag or HEAD could move after the check."""
+    short = revision.strip().lower()
+    p = _git("rev-parse", "--verify", f"{short}^{{commit}}")
+    full = p.stdout.decode().strip()
+    if not COMMIT.fullmatch(short) or p.returncode or not full.startswith(short):
+        raise ValueError(
+            f"{name}: revision {revision} is not a commit ID of this repository; "
+            "record the commit that was checked, not the current one"
+        )
+    return full
+
+
 def trace(requirements, graph, code, tests, items=None, since=None):
     """Return the graph with test items and results, plus notes."""
     path, tests = _inside(requirements), _inside(tests)
@@ -173,12 +270,12 @@ def trace(requirements, graph, code, tests, items=None, since=None):
     rows = _load(head, path)
     merged, warnings = combine(rows, graph, path)
     manual = _manual_items(_load(head, _inside(items))) if items else []
-    current, changed, notes = {}, [], []
+    current, changed, notes, problems = {}, [], [], []
     if _git("rev-parse", "--verify", f"{head}:./{tests}").returncode:
         notes.append(f"{tests}: no automated tests in the current commit")
     else:
-        current = _run(tests, code, head)
-        changed, notes = stale(
+        current, problems = _run(tests, code, head)
+        changed, notes, _ = stale(
             requirements, [Path(c) for c in code], Path(tests), since, current
         )
         # Every linked test appears in the matrix, so these notes add nothing.
@@ -194,6 +291,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
     for w in warnings:
         if "no refinement" in w:
             gaps[w.split(":")[0]].add("no_refinement")
+    general += [f"{tests}: {p}" for p in problems]
 
     def add(node):
         if node["id"] in by_id:
@@ -229,6 +327,9 @@ def trace(requirements, graph, code, tests, items=None, since=None):
     for key, found in linked.items():
         for name in found:
             names.setdefault(name, []).append(key)
+    for name, (result, _) in sorted(current.items()):
+        if name not in names and result in ("fail", "error"):
+            general.append(f"{name}: test_failed (no requirement ID)")
     for name in sorted(names):
         result, doc = current[name]
         key, method = f"TEST:{name}", _find_test(methods, tests, name)
@@ -257,9 +358,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         last = item.get("results", [])[-1:]
         file, checked = _inside(items), {}
         if last:
-            rev = last[0]["revision"]
-            if _git("rev-parse", "--verify", f"{rev}^{{commit}}").returncode:
-                raise ValueError(f"{item['id']}: unknown revision {rev}")
+            rev = _commit(item["id"], last[0]["revision"])
             checked = _rows(rev, path)
         add(
             {
@@ -270,7 +369,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                 "source_file": file,
                 "test_kind": "manual",
                 "result": last[0]["result"] if last else "planned",
-                "revision": last[0]["revision"] if last else None,
+                "revision": rev if last else None,
                 "test_item": item,
             }
         )
@@ -288,12 +387,14 @@ def trace(requirements, graph, code, tests, items=None, since=None):
             "tests": r["result"],
             "fields": r["fields"],
         }
-    out = {}
+    out, owners = {}, {}
     for link in links:
         out.setdefault(link["source"], []).append(link)
+        if link.get("relation") in ("method", "contains"):
+            owners.setdefault(link["target"], set()).add(_name(by_id[link["source"]]))
     for key, row in now.items():
         found, level = gaps[key], key.split("-")[0]
-        design, targets, tested = [], [], []
+        design, targets, tested, old = [], [], [], False
         for link in out.get(key, []):
             node = by_id[link["target"]]
             if link.get("meaning") == "traces_to":
@@ -301,11 +402,18 @@ def trace(requirements, graph, code, tests, items=None, since=None):
             elif link.get("meaning") == "verified_by":
                 tested.append((node, link))
         for node in design:
-            reached = [
-                by_id[x["target"]]
-                for x in out.get(node["id"], [])
-                if x["relation"] != "contains"
-            ]
+            reached = []
+            for x in out.get(node["id"], []):
+                n = by_id[x["target"]]
+                if x["relation"] == "contains":
+                    continue
+                if n.get("file_type") == "code" and source.old_link(
+                    node, x, n, owners.get(n["id"], ())
+                ):
+                    x["outdated"] = old = True
+                    continue
+                reached.append(n)
+            old = old or source.unlinked(node, reached, code)
             for n in [node, *reached]:
                 file = str(n.get("source_file", ""))
                 if (
@@ -315,7 +423,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                     and n not in targets
                 ):
                     targets.append(n)
-        outdated = not all(source.has(n) for n in design + targets)
+        outdated = old or not all(source.has(n) for n in design + targets)
         for node in design:
             for file in source.named(node, code):
                 if _under(file, [tests]) or any(
@@ -340,7 +448,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         if level == "SRS":
             if not design:
                 found.add("no_design")
-            elif not targets:
+            elif not targets and not old:
                 found.add("no_code")
         if outdated or any(n.get("in_graph") is False for n, _ in tested):
             found.add("graph_outdated")
@@ -349,11 +457,12 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         ]
         if any(n["result"] in ("fail", "error") for n, _ in tested):
             found.add("test_failed")
-        elif not valid and any(x.get("outdated") for _, x in tested):
+        # Another item that passes does not confirm this one again.
+        if any(n["result"] == "pass" and x.get("outdated") for n, x in tested):
             found.add("recheck")
-        elif not valid and tested:
+        elif not valid and tested and "test_failed" not in found:
             found.add("not_passed")
-        elif not tested and level in TESTED:
+        if not tested and level in TESTED:
             found.add("no_test")
         change = by_id[key].get("last_change", {}).get("tests")
         confirmed = any(n["test_kind"] == "manual" for n in valid)

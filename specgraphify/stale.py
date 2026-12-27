@@ -18,34 +18,48 @@ TIMEOUT = 300
 # Runs inside the copy. Results go to a file because tests may print anything.
 RUNNER = """
 import json, os, sys, unittest
-found = {}
+found, started, problems = {}, {}, []
+RANK = ["pass", "skip", "fail", "error"]
 class Result(unittest.TestResult):
+    # Only an explicit success counts, and the worst outcome of a test wins.
     def note(self, test, outcome):
-        found[test.id()] = [outcome, test._testMethodDoc or ""]
+        case = getattr(test, "test_case", test)
+        if type(case).__name__ == "_FailedTest":
+            problems.append("could not load " + case._testMethodName)
+        elif not isinstance(case, unittest.TestCase):
+            if outcome == "error":
+                problems.append(case.id() + " failed")
+        else:
+            old = found.get(case.id(), ["pass"])[0]
+            worst = max(old, outcome, key=RANK.index)
+            found[case.id()] = [worst, case._testMethodDoc or ""]
     def startTest(self, test):
         super().startTest(test)
+        started[test.id()] = test
+    def addSuccess(self, test):
         self.note(test, "pass")
     def addFailure(self, test, err):
         self.note(test, "fail")
     def addError(self, test, err):
-        if hasattr(test, "_testMethodDoc"):
-            self.note(test, "error")
+        self.note(test, "error")
     def addSkip(self, test, reason):
-        if hasattr(test, "_testMethodDoc"):
-            self.note(test, "skip")
+        self.note(test, "skip")
     def addExpectedFailure(self, test, err):
         self.note(test, "skip")
     def addUnexpectedSuccess(self, test):
-        self.note(test, "skip")
+        self.note(test, "fail")
     def addSubTest(self, test, subtest, err):
-        if err and found[test.id()][0] != "error":
+        if err:
             failed = issubclass(err[0], test.failureException)
             self.note(test, "fail" if failed else "error")
 start, out = sys.argv[1:]
 top = "." if os.path.exists(os.path.join(start, "__init__.py")) else None
-unittest.defaultTestLoader.discover(start, top_level_dir=top).run(Result())
+unittest.defaultTestLoader.discover(start, top_level_dir=top).run(result := Result())
+for name, test in started.items():
+    if name not in found and type(test).__name__ != "_FailedTest":
+        result.note(test, "error")
 with open(out, "w", encoding="utf-8") as f:
-    json.dump(found, f)
+    json.dump([found, problems], f)
 """
 
 
@@ -100,7 +114,7 @@ def _remove(path):
 
 
 def _run(tests, code, head, rev=None):
-    """Results of HEAD's tests, with the code taken from rev when given."""
+    """Results and run problems of HEAD's tests, with the code from rev when given."""
     with tempfile.TemporaryDirectory() as tmp:
         copy, out = Path(tmp) / "copy", Path(tmp) / "result.json"
         copy.mkdir()
@@ -110,7 +124,7 @@ def _run(tests, code, head, rev=None):
             for path in code:
                 _remove(copy / path)
                 if not _extract(rev, copy, path):
-                    return {}
+                    return {}, []
             # Tests may live inside the code directory; always use today's tests.
             _remove(copy / tests)
             _extract(head, copy, tests)
@@ -126,9 +140,10 @@ def _run(tests, code, head, rev=None):
                 timeout=TIMEOUT,
                 check=False,
             )
-            return json.loads(out.read_text(encoding="utf-8"))
+            found, problems = json.loads(out.read_text(encoding="utf-8"))
+            return found, problems
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            return {}
+            return {}, ["the test run did not finish"]
 
 
 def _last_changes(path, head, since):
@@ -160,7 +175,7 @@ def _linked(current):
 
 
 def stale(requirements, code, tests, since=None, current=None):
-    """Return one record per changed requirement, plus notes."""
+    """Return one record per changed requirement, notes and test run problems."""
     path, tests = _inside(requirements), _inside(tests)
     code = [_inside(c) for c in code]
     for c in code:
@@ -181,10 +196,12 @@ def stale(requirements, code, tests, since=None, current=None):
         notes.append("uncommitted changes are not checked")
     changes = _last_changes(path, head, since)
     if not changes:
-        return [], notes
-    current = current or _run(tests, code, head)
-    if not current:
-        raise ValueError(f"{tests}: no unittest results in the current commit")
+        return [], notes, []
+    problems = []
+    if current is None:
+        current, problems = _run(tests, code, head)
+        if not current and not problems:
+            raise ValueError(f"{tests}: no unittest results in the current commit")
     linked = _linked(current)
     records, runs = [], {}
     for key in sorted(changes, key=lambda k: (k.split("-")[0], int(k.split("-")[1]))):
@@ -197,7 +214,7 @@ def stale(requirements, code, tests, since=None, current=None):
         if passing:
             commit = change["commit"]
             if commit not in runs:
-                runs[commit] = _run(tests, code, head, f"{commit}^")
+                runs[commit] = _run(tests, code, head, f"{commit}^")[0]
             before = {n: runs[commit].get(n, ["error"])[0] for n in passing}
             seen = [n for n in passing if before[n] == "fail"]
             if seen:
@@ -209,7 +226,7 @@ def stale(requirements, code, tests, since=None, current=None):
         records.append(
             {"id": key, "result": result, "tests": seen or passing, **change}
         )
-    return records, notes
+    return records, notes, [f"{tests}: {p}" for p in problems]
 
 
 def format_stale(records):

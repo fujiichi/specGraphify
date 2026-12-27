@@ -159,6 +159,30 @@ class StaleTests(unittest.TestCase):
         self.assertIn("! SRS-1 no_test", out)
         self.assertIn("does not pass now (skip)", err)
 
+    def test_skipped_subtest_is_not_evidence(self):
+        loop = "for n in (4, 9):\n            with self.subTest(n):\n                "
+        skip = "self.skipTest('later')"
+        for body in (skip, f"if n == 9: {skip}\n                rule.allowed(n)"):
+            with self.subTest(body):
+                self.limits(loop + body)
+                _, out, err = self.run_cli()
+                self.assertIn("! SRS-1 no_test", out)
+                self.assertIn("does not pass now (skip)", err)
+
+    def test_failed_subtest_beats_a_skip(self):
+        body = "for n in (4, 9):\n            with self.subTest(n):\n                "
+        self.limits(body + "self.fail() if n == 4 else self.skipTest('later')")
+        self.assertIn("does not pass now (fail)", self.run_cli()[2])
+
+    def test_unloadable_module_is_reported(self):
+        self.limits("self.assertFalse(rule.allowed(4))")
+        self.write("tests/test_other.py", "import nowhere\n")
+        self.commit()
+        code, out, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn(" noticed=1", out)
+        self.assertIn("tests: could not load tests.test_other", err)
+
     def test_tests_inside_code_are_kept_current(self):
         self.commit("5まで", CODE.format(5))
         self.write("app/tests/__init__.py", "")

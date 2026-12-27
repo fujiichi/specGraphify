@@ -133,12 +133,12 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 `specgraphify-out/graph.json` と、人が読む `specgraphify-out/rtm.md` ができます。どちらも生成物なので、`graphify-out/` と合わせて `.gitignore` に入れ、手で編集しないでください。
 
 - **自動試験**：その場で実行し、名前か説明に書かれた要求 ID と結びます（`meaning` は `verified_by`）。対応付けと実行の条件は `stale` と同じです。
-- **人が行う試験**：`--items` の JSON に書きます。`results` は古い順に追加し、最後の結果を使います。まだ実施していなければ `results` を省きます。`revision` は確認したコミットかタグです。
+- **人が行う試験**：`--items` の JSON に書きます。`results` は古い順に追加し、最後の結果を使います。まだ実施していなければ `results` を省きます。`revision` には、確認したコミットの ID（7桁以上）を書きます。`HEAD`、ブランチ、タグは後から別の版を指すことがあるため、入力エラーになります。
 
 ```json
 [{"id": "TC-001", "text": "係が4件目の申請を断れるか操作して確かめる",
   "requirements": ["BRS-001"],
-  "results": [{"date": "2026-01-10", "revision": "v1.0", "result": "pass"}]}]
+  "results": [{"date": "2026-01-10", "revision": "3f2a9c1", "result": "pass"}]}]
 ```
 
 今回作らない要求には、要求 JSON に `"deferred": {"reason": "理由", "approval": "承認の記録"}` を書きます。未着手の欠けは表示されなくなりますが、試験の失敗や参照切れは表示します。
@@ -150,11 +150,14 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 | `broken_reference` | 設計書の `パス::関数名` か、`--code` の下のファイルが実在しない。Python 以外の関数名は、Graphify が抽出した名前と比べる |
 | `no_test` | SRS に試験がない、または BRS に受入の項目がない |
 | `not_passed`、`test_failed` | 成功した結果がない、または失敗している |
-| `recheck` | 人が確認した後に `text` か `check` が変わった |
+| `recheck` | 人が確認した後に `text` か `check` が変わった。同じ要求の別の項目が成功していても表示する。確かめ直して `results` に追加するか、不要になった項目を削除する |
 | `change_not_noticed`、`change_unclear` | `stale` の `not_noticed`、`unclear`。今の文で人が確認していれば出ない |
 | `deferral_incomplete` | 延期の理由か承認の記録がない |
-| `graph_outdated` | Graphify のグラフがコミット済みの内容と合わない |
+| `graph_outdated` | Graphify のグラフが、コミット済みの設計書の参照やコードの位置と合わない。古い対応先は表に載せない。グラフを作り直してから、もう一度実行する |
+| `could not load`、`setUpClass (…) failed` など | 試験の読み込みや準備に失敗した。要求 ID と結べないので、表の下に全体の欠けとして載せる。要求 ID のない試験の失敗も同じ |
 
+- 自動試験は、明示的に成功したものだけを `pass` とします。サブテストを1つでもスキップした試験は `skip` です。
+- 関数の中身や呼出しだけが変わった場合、グラフが古くても分かりません。コードを変えたらグラフを作り直してください。
 - 欠けがあれば 1、なければ 0、入力エラーでは 2 を返します。
 - 設計書がバッククォートで囲んだファイル名だけを指す場合（HTML や CSS など）は、ファイルをノードにしてつなぎます。関数までは分からないので、できるだけ `パス::関数名` で書いてください。
 - 欠けがないことは、つながりがそろっていることだけを示します。試験の内容が十分か、人の確認や承認の記録が事実かは判定しません。

@@ -42,6 +42,8 @@ A connected path, or a test suite that passes, does not show that the current re
 
 Every SRS needs a design heading, code under `--code` and a passing test. Every BRS needs a passing test item. The command also reports broken `path.py::name` references in the design, requirements changed since a manual check (`recheck`), changes no test noticed and an outdated Graphify graph. To postpone a requirement, add `"deferred": {"reason": "...", "approval": "..."}` to it; failures and broken links are still reported. The exit code is 1 when there are gaps, 0 when there are none and 2 for input errors. No gaps means that the links exist. It does not show that the tests are sufficient or that manual results and approvals are true. A code change after a manual check is not reported.
 
+Record the ID of the commit that was checked in `revision`; branches, tags and `HEAD` are rejected because they can move. Tests or modules that fail to load, and design references that no longer match the Graphify graph, are reported as gaps.
+
 ## Records and traceability
 
 The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
