@@ -85,8 +85,20 @@ class ValueTests(unittest.TestCase):
         self.assertEqual(
             validate(rows(quote="30日")), [f"SRS-1: quote_missing ({REF}: 30日)"]
         )
+        early = rows(quote="14日")
+        del early[3]["parameters"][0]["ref"]
+        self.assertEqual(validate(early), [])
+        early[3]["parameters"][0]["value"] = 30
+        self.assertEqual(validate(early), ["SRS-1: quote_mismatch (no ref: 14日)"])
+        early[3]["parameters"] *= 2
+        with self.assertRaises(ValueError):
+            validate(early)
+        early[3]["parameters"] = [{"value": 14}]
+        with self.assertRaises(ValueError):
+            validate(early)
         for bad in (
             {"quote": ""},
+            {"ref": None, "quote": "14日"},
             {"quote": 14},
             {"conversion": "x"},
             {"quote_from": "check"},

@@ -30,15 +30,21 @@ def declared(row):
     """Validate the optional parameters of one requirement."""
     items = row.get("parameters", [])
     if not isinstance(items, list) or any(
-        not isinstance(x, dict) or not isinstance(x.get("ref"), str) or "value" not in x
+        not isinstance(x, dict)
+        or "value" not in x
+        or not isinstance(x.get("ref", x.get("quote")), str)
         for x in items
     ):
-        raise ValueError(f"{row['id']}: each parameter needs ref and value")
+        raise ValueError(f"{row['id']}: each parameter needs value, and ref or quote")
     seen = set()
     for x in items:
-        ref = x["ref"]
-        m = CONSTANT.fullmatch(ref) or SETTING.fullmatch(ref)
-        if not m or m[1].startswith("/") or {"", ".", ".."} & set(m[1].split("/")):
+        # Until design names the constant or setting, the quote identifies the value.
+        ref = _key(x)
+        m = "ref" not in x or CONSTANT.fullmatch(ref) or SETTING.fullmatch(ref)
+        if not m or (
+            m is not True
+            and (m[1].startswith("/") or {"", ".", ".."} & set(m[1].split("/")))
+        ):
             raise ValueError(
                 f"{row['id']}: {ref} is not like app/rule.py::LIMIT "
                 "or config/app.json#/loan/limit"
@@ -58,6 +64,10 @@ def declared(row):
     return items
 
 
+def _key(item):
+    return item["ref"] if "ref" in item else ("quote", item["quote"])
+
+
 def _holds(value, test):
     if isinstance(value, dict):
         inner = value.values()
@@ -69,13 +79,14 @@ def _holds(value, test):
 def _expected(row):
     """Declared values by reference; none when an old version is malformed."""
     try:
-        return {x["ref"]: x["value"] for x in declared(row)}
+        return {_key(x): x["value"] for x in declared(row)}
     except ValueError:
         return {}
 
 
 def files_of(rows):
-    return {re.split("::|#", ref)[0] for r in rows for ref in _expected(r)}
+    refs = {ref for r in rows for ref in _expected(r) if isinstance(ref, str)}
+    return {re.split("::|#", ref)[0] for ref in refs}
 
 
 def same_declarations(old, new):

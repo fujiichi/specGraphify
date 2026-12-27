@@ -1,6 +1,6 @@
 import unittest
 
-from specgraphify.parameters import check, declared
+from specgraphify.parameters import check, declared, files_of, value_changed
 
 CODE = "app/rule.py::LIMIT"
 CONF = "config/app.json#/loan/limit"
@@ -107,3 +107,19 @@ class ParameterTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 declared({"id": "SRS-1", "parameters": value})
         self.assertEqual(declared({"id": "SRS-1"}), [])
+
+
+class UnassignedTests(unittest.TestCase):
+    def test_assigning_a_reference_does_not_change_the_value(self):
+        def row(**item):
+            return {"id": "SRS-1", "parameters": [item]}
+
+        early = row(value=30, quote="30日")
+        placed = row(value=30, quote="30日", ref="a.py::A")
+        self.assertFalse(value_changed(early, placed))
+        self.assertTrue(value_changed(early, row(value=14, quote="14日")))
+        self.assertTrue(
+            value_changed(early, row(value=14, quote="14日", ref="a.py::A"))
+        )
+        self.assertEqual(files_of([early]), set())
+        self.assertEqual(files_of([early, placed]), {"a.py"})

@@ -19,7 +19,14 @@ COMMIT = re.compile(r"[0-9a-f]{7,64}")
 FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
 FILE = re.compile(r"`([\w./-]+\.[A-Za-z]\w*)`")
 # An approved deferral explains missing work, never a failure or a broken link.
-DEFERRABLE = {"no_refinement", "no_design", "no_code", "no_test", "not_passed"}
+DEFERRABLE = {
+    "no_refinement",
+    "no_design",
+    "parameter_unassigned",
+    "no_code",
+    "no_test",
+    "not_passed",
+}
 # Behaviour is tested against SRS; acceptance is anchored to the business requirement.
 TESTED = ("SRS", "BRS")
 
@@ -407,6 +414,12 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
     for key, params in wanted.items():
         states = []
         for x in params:
+            if "ref" not in x:
+                gaps[key].add("parameter_unassigned")
+                states.append(
+                    {**x, "expected": show(x["value"]), "state": "unassigned"}
+                )
+                continue
             file = re.split("::|#", x["ref"])[0]
             state, actual = check(x, source.text(file))
             states.append(
@@ -570,8 +583,10 @@ def matrix(graph):
             places.append(file if whole else f"{file}::{name.lstrip('.')}")
         values = []
         for x in n.get("parameters", []):
-            text = f"{x['ref']} = {x['expected']}"
-            if x["state"] == "mismatch":
+            text = f"{x.get('ref', x.get('quote'))} = {x['expected']}"
+            if x["state"] == "unassigned":
+                text += "（対応先が未記入）"
+            elif x["state"] == "mismatch":
                 text += f"（実際は {x['actual']}）"
             elif x["state"] != "ok":
                 text += (

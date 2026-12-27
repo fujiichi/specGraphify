@@ -486,6 +486,21 @@ class TraceTests(unittest.TestCase):
         _, table = declare("三冊まで", quote="三冊", conversion="漢数字")
         self.assertIn("LIMIT = 3（換算: 漢数字）", table)
 
+    def test_value_without_a_reference_stays_a_gap(self):
+        def gaps(**more):
+            changed = rows()
+            changed[3]["text"] = "3冊まで"
+            changed[3]["parameters"] = [{"value": 3, "quote": "3冊", **more}]
+            self.write("requirements.json", json.dumps(changed))
+            self.commit()
+            return {x for x in self.run_trace()[1] if "parameter" in x}
+
+        self.assertEqual(gaps(), {"SRS-1: parameter_unassigned"})
+        self.assertIn(
+            "3冊 = 3（対応先が未記入）", Path("out/rtm.md").read_text("utf-8")
+        )
+        self.assertEqual(gaps(ref="app/rule.py::LIMIT"), set())
+
     def test_output_never_replaces_a_parameter_file(self):
         changed = rows()
         changed[3]["parameters"] = [{"ref": "out/graph.json#/n", "value": 3}]

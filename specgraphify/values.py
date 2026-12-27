@@ -68,7 +68,7 @@ def problems(row, items):
         if "quote" in x:
             state = quote_state(row, x)
             if state not in ("ok", "converted"):
-                yield f"quote_{state} ({x['ref']}: {x['quote']})"
+                yield f"quote_{state} ({x.get('ref', 'no ref')}: {x['quote']})"
 
 
 def unquoted(row, items):
