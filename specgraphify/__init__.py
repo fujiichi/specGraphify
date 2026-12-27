@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .diff import compare, format_diff
 from .graph import combine, notes, validate
+from .stale import format_stale, stale
 
 
 def finite(text):
@@ -61,6 +62,26 @@ def main(argv=None):
     diff.add_argument(
         "--json", action="store_true", help="print a machine-readable diff"
     )
+    old = sub.add_parser(
+        "stale", help="find changed requirements whose tests also pass on the old code"
+    )
+    old.add_argument(
+        "requirements", nargs="?", type=Path, default=Path("requirements.json")
+    )
+    old.add_argument(
+        "--code",
+        type=Path,
+        action="append",
+        required=True,
+        help="code directory or file; repeat for more than one",
+    )
+    old.add_argument(
+        "--tests",
+        type=Path,
+        default=Path("tests"),
+        help="unittest directory (default: tests)",
+    )
+    old.add_argument("--since", help="check only changes after this Git revision")
     for cmd, desc in [
         ("check", "validate requirements"),
         ("build", "write a Graphify-compatible graph"),
@@ -74,6 +95,7 @@ def main(argv=None):
         "-o", "--output", type=Path, default=Path("specgraphify-out/graph.json")
     )
     a = p.parse_args(argv)
+    missed = False
     try:
         if a.command == "skill":
             print(
@@ -110,6 +132,11 @@ def main(argv=None):
                 )
             else:
                 print("\n".join(format_diff(report)))
+        elif a.command == "stale":
+            records, hints = stale(a.requirements, a.code, a.tests, a.since)
+            print("\n".join(format_stale(records)))
+            gaps = []
+            missed = any(r["result"] in ("not_noticed", "unclear") for r in records)
         elif a.command == "check":
             rows = read(a.requirements)
             gaps = validate(rows)
@@ -140,6 +167,6 @@ def main(argv=None):
             print(f"note: {n}", file=sys.stderr)
         for w in gaps:
             print(w, file=sys.stderr)
-        return 1 if gaps else 0
+        return 1 if gaps or missed else 0
     except (OSError, TypeError, ValueError) as exc:
         p.error(str(exc))

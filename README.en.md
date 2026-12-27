@@ -26,6 +26,10 @@ The comparison matches exact IDs and separates additions, removal candidates, fi
 
 A connected path, or a test suite that passes, does not show that the current requirement was checked. Old tests can still pass after a condition changes. Put the requirement ID in test names or descriptions, and add a test when a condition changes. For manual and field checks, note the date, the version (commit or tag), the requirement ID, the values tried and the result. Keep the requirements JSON and these notes in Git, so the wording at the time of each check can be recovered. specGraphify does not read these notes or decide whether a requirement is confirmed.
 
+## Check that tests noticed a requirement change (development version)
+
+`specgraphify stale --code app` runs today's `unittest` tests against the code from just before each requirement last changed. Tests are matched by the requirement ID in their name or docstring. `not_noticed` means every matching test also passes on the old code, so compare the two wordings and add a test if the condition changed. `unclear` means the tests could not finish on the old code, and `no_test` means no passing test names the ID. `noticed` does not mean the requirement is verified, and unchanged requirements are not checked. Only committed files are used; change a requirement and its code in the same commit. The command runs current and past code in a temporary copy, so use it only on repositories you trust. It exits with 1 for `not_noticed` or `unclear`, 2 for input errors, and 0 otherwise.
+
 ## Records and traceability
 
 The five required keys from v0.1 still work. Each record has a unique `id` (level, hyphen, digits), a single requirement in `text`, a list of immediate `parents`, an observable `check` and a `source` reference. Follow the order BRS, StRS, SyRS, SRS. Only BRS has no parents. These levels draw on ISO/IEC/IEEE 29148. The link rules are specific to this tool.
