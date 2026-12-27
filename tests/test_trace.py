@@ -439,6 +439,69 @@ class TraceTests(unittest.TestCase):
                 self.commit()
                 self.assertEqual(found(), gaps)
 
+    def test_parameter_change_needs_a_new_manual_check(self):
+        def declare(*pairs):
+            changed = rows()
+            changed[0]["parameters"] = [{"ref": r, "value": v} for r, v in pairs]
+            self.write("requirements.json", json.dumps(changed))
+
+        limit, days = "app/rule.py::LIMIT", "config/app.json#/days"
+        more, on = "config/app.json#/more", "config/app.json#/on"
+        self.write("config/app.json", '{"days": 14, "more": 14, "on": true}')
+        declare((limit, 3), (days, 14))
+        self.items([{**self.result, "revision": self.commit()}])
+        self.commit()
+        self.assertEqual(self.run_trace(), (0, set()))
+        for name, pairs, recheck in (
+            ("order and notation", ((days, 14.0), (limit, 3)), False),
+            ("value", ((limit, 3), (days, 15)), True),
+            ("reference", ((limit, 3), (more, 14)), True),
+            ("removed", ((limit, 3),), True),
+            ("added", ((limit, 3), (days, 14), (on, True)), True),
+        ):
+            with self.subTest(name):
+                declare(*pairs)
+                self.commit()
+                self.assertEqual("BRS-1: recheck" in self.run_trace()[1], recheck)
+
+    def test_output_never_replaces_a_parameter_file(self):
+        changed = rows()
+        changed[3]["parameters"] = [{"ref": "out/graph.json#/n", "value": 3}]
+        self.write("requirements.json", json.dumps(changed))
+        self.write("out/graph.json", '{"n": 3}')
+        self.git("add", "-f", "out/graph.json")
+        self.commit()
+        self.write("out/graph.json", '{"n": 5}')
+        with self.assertRaises(SystemExit) as stop:
+            self.run_trace()
+        self.assertEqual(stop.exception.code, 2)
+        self.assertEqual(Path("out/graph.json").read_text("utf-8"), '{"n": 5}')
+        self.assertFalse(Path("out/rtm.md").exists())
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            main(["build", "-o", "out/graph.json"])
+        self.assertEqual(Path("out/graph.json").read_text("utf-8"), '{"n": 5}')
+
+    def test_ambiguous_or_incomplete_declarations_are_input_errors(self):
+        good, ref = json.dumps(rows()), '"ref": "app/rule.py::LIMIT"'
+        for name, extra in (
+            ("repeated key", f'{{{ref}, "value": 4, "value": 3}}'),
+            ("no value", f"{{{ref}}}"),
+            ("rounded", f'{{{ref}, "value": 3.00000000000000000001}}'),
+        ):
+            self.write(
+                "requirements.json", good[:-2] + f', "parameters": [{extra}]' + "}]"
+            )
+            self.commit()
+            for args in (["check"], ["build", "-o", "o.json"], None):
+                with (
+                    self.subTest(name, args=args),
+                    self.assertRaises(SystemExit) as stop,
+                    redirect_stderr(io.StringIO()),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    main(args) if args else self.run_trace()
+                self.assertEqual(stop.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

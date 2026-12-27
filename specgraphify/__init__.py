@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import math
 import os
 import sys
 from importlib.resources import files
@@ -10,25 +9,15 @@ from pathlib import Path
 
 from .diff import compare, format_diff
 from .graph import combine, notes, validate
+from .load import loads
+from .parameters import files_of
 from .stale import format_stale, stale
 from .trace import gaps_of, matrix, trace
 
 
-def finite(text):
-    # Python accepts NaN and Infinity, but they are not valid JSON.
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError(f"number is not finite: {text}")
-    return value
-
-
-def read(path):
+def read(path, unique=True):
     try:
-        return json.loads(
-            path.read_text(encoding="utf-8-sig"),
-            parse_constant=finite,
-            parse_float=finite,
-        )
+        return loads(path.read_text(encoding="utf-8-sig"), unique)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
@@ -165,7 +154,13 @@ def main(argv=None):
             dest, table = a.output / "graph.json", a.output / "rtm.md"
             _separate([dest, table], [a.requirements, a.items, a.graph])
             graph, hints = trace(
-                a.requirements, read(a.graph), a.code, a.tests, a.items, a.since
+                a.requirements,
+                read(a.graph, unique=False),
+                a.code,
+                a.tests,
+                a.items,
+                a.since,
+                lambda rows: _separate([dest, table], map(Path, files_of(rows))),
             )
             a.output.mkdir(parents=True, exist_ok=True)
             dest.write_text(
@@ -182,13 +177,13 @@ def main(argv=None):
             print(f"requirements={len(rows)}")
         else:
             rows = read(a.requirements)
-            graph = read(a.graph) if a.graph else None
+            graph = read(a.graph, unique=False) if a.graph else None
             if a.graph and graph is None:
                 raise ValueError("empty Graphify input")
             merged, gaps = combine(rows, graph, a.requirements.name)
             hints = notes(rows)
             dest = a.output
-            _separate([dest], [a.requirements, a.graph])
+            _separate([dest], [a.requirements, a.graph, *map(Path, files_of(rows))])
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(
                 json.dumps(merged, ensure_ascii=False, indent=2, allow_nan=False)

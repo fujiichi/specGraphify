@@ -11,6 +11,8 @@ import zipfile
 from pathlib import Path
 
 from .graph import validate
+from .load import loads
+from .parameters import files_of, value_changed
 
 LEVELS = {k.lower(): k for k in ("BRS", "StRS", "SyRS", "SRS")}
 MENTION = re.compile(r"(?<![A-Za-z])(BRS|StRS|SyRS|SRS)[-_ ]?([0-9]+)", re.IGNORECASE)
@@ -85,13 +87,13 @@ def _inside(path):
     return rel.as_posix()
 
 
-def _rows(rev, path):
+def _rows(rev, path, parse=json.loads):
     """Requirements at a revision by ID; empty when absent or unreadable."""
     p = _git("show", f"{rev}:./{path}")
     if p.returncode:
         return {}
     try:
-        rows = json.loads(p.stdout.decode("utf-8-sig"))
+        rows = parse(p.stdout.decode("utf-8-sig"))
         return {r["id"]: r for r in rows if "text" in r and "check" in r}
     except (KeyError, TypeError, ValueError):
         return {}
@@ -113,8 +115,11 @@ def _remove(path):
         path.unlink(missing_ok=True)
 
 
-def _run(tests, code, head, rev=None):
-    """Results and run problems of HEAD's tests, with the code from rev when given."""
+def _run(tests, code, head, rev=None, settings=()):
+    """Results and run problems of HEAD's tests.
+
+    With rev, the code and the settings files come from that revision.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         copy, out = Path(tmp) / "copy", Path(tmp) / "result.json"
         copy.mkdir()
@@ -125,6 +130,10 @@ def _run(tests, code, head, rev=None):
                 _remove(copy / path)
                 if not _extract(rev, copy, path):
                     return {}, []
+            for path in settings:
+                if not any(path == c or path.startswith(c + "/") for c in code):
+                    _remove(copy / path)
+                    _extract(rev, copy, path)
             # Tests may live inside the code directory; always use today's tests.
             _remove(copy / tests)
             _extract(head, copy, tests)
@@ -147,7 +156,7 @@ def _run(tests, code, head, rev=None):
 
 
 def _last_changes(path, head, since):
-    """Latest text or check change of each current requirement."""
+    """Latest change of the text, check or a value of each current requirement."""
     now, found = _rows(head, path), {}
     span = f"{since}..{head}" if since else head
     log = _must("log", "--first-parent", "--format=%H", span, "--", path)
@@ -160,6 +169,11 @@ def _last_changes(path, head, since):
                     for f in ("text", "check")
                     if old[key][f] != new[key][f]
                 }
+                if value_changed(old[key], new[key]):
+                    fields["parameters"] = {
+                        "before": old[key]["parameters"],
+                        "after": new[key]["parameters"],
+                    }
                 if fields:
                     found[key] = {"commit": commit, "fields": fields}
     return found
@@ -186,13 +200,16 @@ def stale(requirements, code, tests, since=None, current=None):
         _must("rev-parse", "--verify", f"{since}^{{commit}}")
     text = _must("show", f"{head}:./{path}").decode("utf-8-sig")
     try:
-        validate(json.loads(text))
+        rows = loads(text)
+        validate(rows)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     for c in code:
         _must("rev-parse", "--verify", f"{head}:./{c}")
     notes = []
-    if _must("status", "--porcelain", "--", path, tests, *code).strip():
+    if _must(
+        "status", "--porcelain", "--", path, tests, *code, *files_of(rows)
+    ).strip():
         notes.append("uncommitted changes are not checked")
     changes = _last_changes(path, head, since)
     if not changes:
@@ -214,7 +231,9 @@ def stale(requirements, code, tests, since=None, current=None):
         if passing:
             commit = change["commit"]
             if commit not in runs:
-                runs[commit] = _run(tests, code, head, f"{commit}^")[0]
+                old, new = _rows(f"{commit}^", path), _rows(commit, path)
+                settings = files_of([*old.values(), *new.values(), *rows])
+                runs[commit] = _run(tests, code, head, f"{commit}^", settings)[0]
             before = {n: runs[commit].get(n, ["error"])[0] for n in passing}
             seen = [n for n in passing if before[n] == "fail"]
             if seen:

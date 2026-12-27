@@ -2,6 +2,8 @@
 
 import re
 
+from .parameters import declared
+
 LEVELS = ("BRS", "StRS", "SyRS", "SRS")
 ID = re.compile(r"(?:BRS|StRS|SyRS|SRS)-[0-9]+")
 CHOICES = {
@@ -42,6 +44,7 @@ def validate(rows):
         if "parents" not in r or bool(strings(r, "parents")) != bool(levels[name]):
             raise ValueError(f"{name}: only BRS has an empty parents list")
         strings(r, "targets")
+        declared(r)
     parents = set()
     for r in rows:
         for p in r["parents"]:

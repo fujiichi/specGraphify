@@ -1,12 +1,12 @@
 """Put test items and their results in the graph, then derive the matrix from it."""
 
-import json
 import posixpath
 import re
 from pathlib import Path, PurePosixPath
 
 from .graph import ID, combine
-from .parameters import check, declared, show
+from .load import loads
+from .parameters import check, declared, same_declarations, show
 from .stale import _git, _inside, _linked, _must, _rows, _run, stale
 
 ITEM = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
@@ -26,7 +26,7 @@ TESTED = ("SRS", "BRS")
 def _load(head, path):
     text = _must("show", f"{head}:./{path}").decode("utf-8-sig")
     try:
-        return json.loads(text)
+        return loads(text)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
@@ -266,13 +266,18 @@ def _commit(name, revision):
     return full
 
 
-def trace(requirements, graph, code, tests, items=None, since=None):
-    """Return the graph with test items and results, plus notes."""
+def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
+    """Return the graph with test items and results, plus notes.
+
+    guard receives the committed requirements before any test runs.
+    """
     path, tests = _inside(requirements), _inside(tests)
     code = [_inside(c) for c in code]
     head = _must("rev-parse", "--verify", "HEAD").decode().strip()
     rows = _load(head, path)
     merged, warnings = combine(rows, graph, path)
+    if guard:
+        guard(rows)
     manual = _manual_items(_load(head, _inside(items))) if items else []
     current, changed, notes, problems = {}, [], [], []
     if _git("rev-parse", "--verify", f"{head}:./{tests}").returncode:
@@ -364,7 +369,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
         file, checked = _inside(items), {}
         if last:
             rev = _commit(item["id"], last[0]["revision"])
-            checked = _rows(rev, path)
+            checked = _rows(rev, path, loads)
         add(
             {
                 "id": item["id"],
@@ -384,6 +389,7 @@ def trace(requirements, graph, code, tests, items=None, since=None):
                 continue
             old = checked.get(r, {})
             same = all(old.get(f) == now[r][f] for f in ("text", "check"))
+            same = same and same_declarations(old, now[r])
             connect(r, item["id"], "requires", "verified_by", file)
             links[-1]["outdated"] = bool(last) and not same
     for r in changed:

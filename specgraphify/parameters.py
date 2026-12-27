@@ -10,8 +10,12 @@ import math
 import re
 from collections import Counter
 
+from .load import Rounded, number
+
 CONSTANT = re.compile(r"([^#:]+\.py)::([^\W\d]\w*)")
 SETTING = re.compile(r"([^#]+\.json)#((?:/[^/]*)+)")
+
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 class Missing(Exception):
@@ -41,8 +45,45 @@ def declared(row):
             )
         if ref in seen:
             raise ValueError(f"{row['id']}: duplicate parameter {ref}")
+        if _holds(x["value"], lambda v: isinstance(v, Rounded)):
+            raise ValueError(f"{row['id']}: the value of {ref} has too many digits")
         seen.add(ref)
     return items
+
+
+def _holds(value, test):
+    if isinstance(value, dict):
+        inner = value.values()
+    else:
+        inner = value if isinstance(value, list) else ()
+    return test(value) or any(_holds(x, test) for x in inner)
+
+
+def _expected(row):
+    """Declared values by reference; none when an old version is malformed."""
+    try:
+        return {x["ref"]: x["value"] for x in declared(row)}
+    except ValueError:
+        return {}
+
+
+def files_of(rows):
+    return {re.split("::|#", ref)[0] for r in rows for ref in _expected(r)}
+
+
+def same_declarations(old, new):
+    """Whether a person who checked the old row saw the same declared values."""
+    return same(_expected(old), _expected(new))
+
+
+def value_changed(old, new):
+    """Whether a required value changed, not merely where or whether it is declared."""
+    a, b = _expected(old), _expected(new)
+    if any(k in b and not same(a[k], b[k]) for k in a):
+        return True
+    gone = [a[k] for k in a if k not in b]
+    came = [b[k] for k in b if k not in a]
+    return bool(gone) and any(not any(same(x, y) for x in gone) for y in came)
 
 
 def _bindings(tree, name):
@@ -55,10 +96,22 @@ def _bindings(tree, name):
         elif isinstance(node, ast.alias):
             if not inner and (node.asname or node.name.split(".")[0]) in (name, "*"):
                 found.append(node)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if not inner and node.name == name:
+        elif isinstance(node, SCOPES):
+            if not inner and getattr(node, "name", None) == name:
                 found.append(node)
-            inner = True
+            # Defaults, decorators, annotations and bases run in the outer scope.
+            for field, value in ast.iter_fields(node):
+                own = inner or field in ("body", "type_params")
+                for child in value if isinstance(value, list) else [value]:
+                    if isinstance(child, ast.AST):
+                        visit(child, own)
+            return
+        elif isinstance(node, ast.comprehension):
+            # Its target is local, but := inside it binds the outer scope.
+            visit(node.target, True)
+            for child in (node.iter, *node.ifs):
+                visit(child, inner)
+            return
         elif isinstance(node, ast.Name):
             if not inner and node.id == name and not isinstance(node.ctx, ast.Load):
                 found.append(node)
@@ -67,8 +120,6 @@ def _bindings(tree, name):
             getattr(node, "rest", None),
         ):
             found.append(node)  # except ... as name, or a match pattern
-        elif isinstance(node, ast.Lambda):
-            inner = True
         for child in ast.iter_child_nodes(node):
             visit(child, inner)
 
@@ -105,18 +156,17 @@ class _Object(dict):
         self.twice = {k for k, n in count.items() if n > 1}
 
 
-def _repeated(value):
-    if isinstance(value, _Object):
-        return bool(value.twice) or any(map(_repeated, value.values()))
-    return isinstance(value, list) and any(map(_repeated, value))
-
-
 def _setting(text, pointer):
     def reject(_):
         raise Unreadable("the file has a number that is not finite")
 
     try:
-        value = json.loads(text, object_pairs_hook=_Object, parse_constant=reject)
+        value = json.loads(
+            text,
+            object_pairs_hook=_Object,
+            parse_constant=reject,
+            parse_float=number,
+        )
     except ValueError as exc:
         raise Unreadable("the file is not valid JSON") from exc
     for part in pointer.split("/")[1:]:
@@ -133,7 +183,9 @@ def _setting(text, pointer):
             value = value[int(part)]
         else:
             raise Missing
-    if _repeated(value):
+    if _holds(value, lambda v: isinstance(v, Rounded)):
+        raise Unreadable("the value has more digits than can be compared")
+    if _holds(value, lambda v: isinstance(v, _Object) and v.twice):
         raise Unreadable("the value has a key that is written more than once")
     return value
 

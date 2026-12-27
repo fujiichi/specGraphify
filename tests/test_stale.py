@@ -147,6 +147,39 @@ class StaleTests(unittest.TestCase):
         self.assertIn('text: "3まで" -> "3冊まで"', out)
         self.assertNotIn("5まで", out)
 
+    def test_parameter_value_change_restores_the_old_setting(self):
+        code = (
+            "import json\nfrom pathlib import Path\n\n\ndef allowed(n):\n"
+            "    path = Path(__file__).parent.parent / 'config' / 'app.json'\n"
+            "    return n <= json.loads(path.read_text())['limit']\n"
+        )
+
+        def declare(value, limit, *more):
+            made = rows("a limit")
+            made[3]["parameters"] = [
+                {"ref": "config/app.json#/limit", "value": value},
+                *({"ref": f"config/app.json#/{k}", "value": 1} for k in more),
+            ]
+            self.write("requirements.json", json.dumps(made))
+            self.write("config/app.json", json.dumps({"limit": limit, "x": 1}))
+            self.commit()
+
+        def refuse(n):
+            body = f"self.assertFalse(rule.allowed({n}))"
+            return TEST.format(name="limit", doc="SRS-1: limit", body=body)
+
+        self.write("app/rule.py", code)
+        self.write("tests/test_rule.py", refuse(4))
+        declare(5, 5)
+        declare(3, 3)
+        self.assertIn("SRS-1 noticed", self.run_cli()[1])
+        self.commit(test=refuse(9))
+        self.assertIn("! SRS-1 not_noticed", self.run_cli()[1])
+        # Writing one more declaration does not change what is required.
+        first = self.git("rev-parse", "HEAD").strip()
+        declare(3, 3, "x")
+        self.assertIn("changed=0", self.run_cli("--since", first)[1])
+
     def test_check_change_counts(self):
         self.limits("self.assertFalse(rule.allowed(4))")
         self.commit("3まで", check="境界も確かめる")
