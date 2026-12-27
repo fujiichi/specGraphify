@@ -2,7 +2,7 @@
 
 [English quick start](README.en.md)
 
-> v0.4.1。0.4.0 の `trace` と `build` には、出力先によって、`parameters` が指す設定ファイルを上書きする不具合がありました。0.3.0 と 0.4.0 を使っている場合は更新してください。v0.4 では、要求に書いた値と、コードの定数や JSON の設定値が一致するかを照合できるようにしました。v0.1 の5項目で始められます。
+> v0.5.0。要求の文のどの値かを `quote` で示し、文と値のずれを見つけられるようにしました。コードがまだない段階でも値を書け、対応先が決まるまで `trace` が知らせます。0.3.0 と 0.4.0 には、欠けの見逃しや設定ファイルの上書きの不具合があるので更新してください。v0.1 の5項目で始められます。
 
 **業務要求から設計書と関数へ。関数から、その実装が必要になった理由へ。**
 
@@ -243,7 +243,7 @@ mkdir -p .claude/skills/specgraphify
 (set -C; specgraphify skill > .claude/skills/specgraphify/SKILL.md)
 ```
 
-CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。v0.2.0 の試用は Claude Code で行いました。Codex での動作は未確認です。v0.3.0 で加えた `trace` は、完了した JavaScript のプロジェクト1件の写しで試しました。開発しながらの利用は確かめていません。
+CLI を使える環境で、Codex には `$specgraphify`、Claude Code には `/specgraphify` に続けて、依頼文と新規・更新の別を指定します。手順の本体は両方とも `specgraphify prompt` から取得します。v0.2.0 の試用は Claude Code で行いました。Codex での動作は未確認です。v0.3.0 で加えた `trace` は、完了した JavaScript のプロジェクト1件の写しで試しました。開発しながらの利用は確かめていません。v0.5.0 の値の書き方は、Claude Code に作り物の依頼文4件から要求を作らせて試しました。
 
 ## 入力の約束
 
