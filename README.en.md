@@ -67,4 +67,6 @@ graphify path "function_name()" BRS-001 --graph specgraphify-out/graph.json --un
 
 `graphify affected "function_name()" --graph specgraphify-out/graph.json --depth 8` lists what a change to a function may touch, up to the business requirements. It does not follow constants or relations of meaning, so a place missing from the list may still be affected. For this, the relation names changed after 0.2.0: `refined_by` is now `requires` and `traces_to` is now `references`. The old names remain in the `meaning` attribute of each link.
 
+`trace` cannot report code changed after a manual check while the requirement stayed the same, a test without a requirement ID that misses a change, or a value replaced at run time. A change of wording alone may be reported as `change_not_noticed`.
+
 The merged graph goes to a separate file. A path establishes traceability. Use independent tests to check behavior.
