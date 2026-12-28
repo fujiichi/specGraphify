@@ -57,6 +57,19 @@ class ValueTests(unittest.TestCase):
         self.assertEqual(state("1年以内", "1年", 365, **why), "converted")
         self.assertEqual(state("2年以内", "1年", 365, **why), "missing")
 
+    def test_conversion_must_show_the_numbers_of_the_quote(self):
+        why = {"conversion": "1時間を秒に換算（60分×60秒）"}
+        self.assertEqual(state("1時間に3回まで", "1時間", 3600, **why), "converted")
+        self.assertEqual(state("１時間に3回まで", "１時間", 3600, **why), "converted")
+        # The quote followed the text, but the explanation and value did not.
+        self.assertEqual(state("2時間に3回まで", "2時間", 3600, **why), "unconverted")
+        # 60 in the explanation does not explain a 6, nor 1,000 a 1.
+        self.assertEqual(state("6時間に3回まで", "6時間", 3600, **why), "unconverted")
+        wide = {"conversion": "1,000 m"}
+        self.assertEqual(state("1 km 以内", "1 km", 1000, **wide), "unconverted")
+        # Words without digits stay a matter for people.
+        self.assertEqual(state("三冊まで", "三冊", 3, conversion="漢数字"), "converted")
+
     def test_numbers_without_a_quote(self):
         text = "SRS-6 の A4 用紙に、1人7冊まで、１４日間、12/28 から 1,2 点"
         found = unquoted(row(text), [{"ref": REF, "value": 7, "quote": "7冊"}])

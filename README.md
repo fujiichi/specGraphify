@@ -204,8 +204,9 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 | `quote_ambiguous` | 同じ言葉が複数ある。前後の言葉を含めて1か所に決める |
 | `quote_mismatch` | 引用の数字と `value` が違う。単位の換算なら `conversion` に理由を書く |
 | `quote_unreadable` | 引用に数値が1つだけではない、または「3万」のように数字だけでは値が決まらない。`conversion` に理由を書く |
+| `quote_unconverted` | 引用の数字が `conversion` に出てこない。要求だけが変わり、換算の説明と `value` が古いままの可能性がある |
 
-`conversion` を書くと、数字の比較はしません。換算が正しいかは人が確かめてください。
+`conversion` を書くと、引用の数字と `value` は比べません。引用の数字が説明にあるかだけを調べます。換算が正しいかは人が確かめてください。
 
 `rtm.md` の「引用で結ばれていない数値」には、`quote` のない SRS の算用数字を並べます。「1人につき」のような、コードが持たない数値も出るので、欠けには数えません。A4 や SRS-6 のように英字に続く数字、漢数字、「半額」「前日」などは出ません。`check` は例示の数値がほとんどなので、一覧に含めません。
 

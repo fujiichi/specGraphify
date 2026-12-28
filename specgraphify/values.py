@@ -40,13 +40,19 @@ def _find(row, item):
     return field, _places(_plain(item["quote"]), _plain(row[field]))
 
 
+def _numbers(text):
+    return {Decimal(m[0].replace(",", "")) for m in NUMBER.finditer(_plain(text))}
+
+
 def quote_state(row, item):
-    """Return ok, converted, missing, ambiguous, unreadable or mismatch."""
+    """Return ok, converted, unconverted, missing, ambiguous, unreadable or mismatch."""
     field, places = _find(row, item)
     if len(places) != 1:
         return "ambiguous" if places else "missing"
     if "conversion" in item:
-        return "converted"
+        # Whether the conversion is right is for people, but it must be about this quote.
+        shown = _numbers(item["quote"]) <= _numbers(item["conversion"])
+        return "converted" if shown else "unconverted"
     text, (start, end) = _plain(row[field]), places[0]
     inside = [m for m in NUMBER.finditer(text) if start <= m.start() and m.end() <= end]
     value = item["value"]
