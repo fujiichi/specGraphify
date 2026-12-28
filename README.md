@@ -154,7 +154,7 @@ graphify path "BRS-001" "test_srs_001_limit()" --graph specgraphify-out/graph.js
 | `recheck` | 人が確認した後に `text`、`check`、`parameters` の対応先か値が変わった。同じ要求の別の項目が成功していても表示する。確かめ直して `results` に追加するか、不要になった項目を削除する |
 | `change_not_noticed`、`change_unclear` | `stale` の `not_noticed`、`unclear`。今の文で人が確認していれば出ない |
 | `deferral_incomplete` | 延期の理由か承認の記録がない |
-| `graph_outdated` | Graphify のグラフが、コミット済みの設計書の参照やコードの位置と合わない。古い対応先は表に載せない。グラフを作り直してから、もう一度実行する |
+| `graph_outdated` | Graphify のグラフが、コミット済みの設計書の参照やコードの位置と合わない。古い対応先は表に載せず、出力グラフのつながりからも外して `trace.outdated_links` に残す。グラフを作り直してから、もう一度実行する |
 | `could not load`、`setUpClass (…) failed` など | 試験の読み込みや準備に失敗した。要求 ID と結べないので、表の下に全体の欠けとして載せる。要求 ID のない試験の失敗も同じ |
 
 - 自動試験は、明示的に成功したものだけを `pass` とします。サブテストを1つでもスキップした試験は `skip` です。

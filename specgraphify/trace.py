@@ -449,7 +449,7 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
             connect(key, target, "references", "sets_value", path)
         if states:
             by_id[key]["parameters"] = states
-    out, owners = {}, {}
+    out, owners, dropped = {}, {}, []
     for link in links:
         out.setdefault(link["source"], []).append(link)
         if link.get("relation") in ("method", "contains"):
@@ -472,7 +472,9 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
                 if n.get("file_type") == "code" and source.old_link(
                     node, x, n, owners.get(n["id"], ())
                 ):
-                    x["outdated"] = old = True
+                    old = True
+                    if x not in dropped:
+                        dropped.append(x)
                     continue
                 reached.append(n)
             old = old or source.unlinked(node, reached, code)
@@ -540,7 +542,13 @@ def trace(requirements, graph, code, tests, items=None, since=None, guard=None):
                 found.add("deferral_incomplete")
         by_id[key]["trace_code"] = [n["id"] for n in targets]
         by_id[key]["trace_gaps"] = sorted(found)
-    merged["trace"] = {"revision": head, "general_gaps": general}
+    # Graph searches ignore marks on a link, so old design links must not stay a path.
+    links[:] = [x for x in links if x not in dropped]
+    merged["trace"] = {
+        "revision": head,
+        "general_gaps": general,
+        "outdated_links": dropped,
+    }
     return merged, notes + undecided(rows)
 
 

@@ -264,6 +264,29 @@ class TraceTests(unittest.TestCase):
         with patch(f"{__name__}.graph", return_value=made):
             self.assertEqual(self.run_trace(), (0, set()))
 
+    def test_outdated_design_link_is_not_a_path_in_the_output(self):
+        self.write("app/rule.py", CODE + "\n\ndef revised(n):\n    return n < 9\n")
+        self.write("DESIGN.md", DESIGN.replace("::allowed", "::revised"))
+        self.commit()
+        self.assertEqual(self.run_trace()[1], {"SRS-1: graph_outdated"})
+        made = json.loads(Path("out/graph.json").read_text(encoding="utf-8"))
+        self.assertNotIn(("d", "a"), {(x["source"], x["target"]) for x in made["links"]})
+        old = made["trace"]["outdated_links"]
+        self.assertEqual([(x["source"], x["target"]) for x in old], [("d", "a")])
+        # A manual result that needs another check stays linked to its requirement.
+        self.write("DESIGN.md", DESIGN)
+        changed = rows()
+        changed[0]["check"] = "new"
+        self.write("requirements.json", json.dumps(changed))
+        self.commit()
+        self.assertIn("BRS-1: recheck", self.run_trace()[1])
+        made = json.loads(Path("out/graph.json").read_text(encoding="utf-8"))
+        self.assertEqual(made["trace"]["outdated_links"], [])
+        self.assertIn(
+            ("BRS-1", "TC-001", True),
+            {(x["source"], x["target"], x.get("outdated")) for x in made["links"]},
+        )
+
     def test_same_method_name_in_another_class(self):
         code = "class A:\n    def go(self): ...\n\n\nclass B:\n    def go(self): ...\n"
         self.write("app/rule.py", CODE + "\n\n" + code)

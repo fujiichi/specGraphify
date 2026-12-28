@@ -91,6 +91,12 @@ class ParameterTests(unittest.TestCase):
         self.assertEqual(state("c.json#/a~1b/m~0n/01", 20, text), "missing")
         self.assertEqual(state("c.json#/", 1, text), "ok")
 
+    def test_a_value_that_is_not_finite_inside_a_container_is_unreadable(self):
+        for text in ("1e309", "[1e309]", "(1, -1e309)", "{'a': [1e309]}", "{1e309}"):
+            with self.subTest(text):
+                self.assertEqual(state("a.py::A", [1], f"A = {text}\n"), "unreadable")
+        self.assertEqual(state("a.py::A", [1], "A = [2]\n"), "mismatch")
+
     def test_invalid_declarations(self):
         for value in (
             {},

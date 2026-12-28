@@ -14,6 +14,7 @@ FIELDS = (
     "rationale",
     "assumption",
     "status",
+    "no_refinement",
 )
 
 

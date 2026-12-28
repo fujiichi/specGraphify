@@ -131,6 +131,15 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(fields["priority"], {"before": "low", "after": "high"})
         self.assertEqual(list(fields), ["priority", "tags"])
 
+    def test_absent_and_null_no_refinement_are_the_same(self):
+        old = [{"id": "BRS-1", "text": "a", "parents": [], "source": "L", "check": "c"}]
+        null = [{**old[0], "no_refinement": None}]
+        given = [{**old[0], "no_refinement": "whole"}]
+        self.assertEqual(compare(old, null)[0]["changed"], [])
+        self.assertEqual(compare(null, old)[0]["changed"], [])
+        fields = compare(old, given)[0]["changed"][0]["fields"]
+        self.assertEqual(fields, {"no_refinement": {"before": None, "after": "whole"}})
+
     def test_absent_and_null_custom_keys_are_different(self):
         old, new = base(), base()
         new[-1]["owner"] = None

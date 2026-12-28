@@ -72,7 +72,7 @@ def _holds(value, test):
     if isinstance(value, dict):
         inner = value.values()
     else:
-        inner = value if isinstance(value, list) else ()
+        inner = value if isinstance(value, (list, tuple, set)) else ()
     return test(value) or any(_holds(x, test) for x in inner)
 
 
@@ -247,6 +247,6 @@ def check(item, text):
         return "missing", None
     except Unreadable as exc:
         return "unreadable", str(exc)
-    if isinstance(value, float) and not math.isfinite(value):
+    if _holds(value, lambda v: isinstance(v, float) and not math.isfinite(v)):
         return "unreadable", "the value is not finite"
     return ("ok" if same(value, item["value"]) else "mismatch"), show(value)
